@@ -64,6 +64,62 @@ export function detectForm(cat: CategoryLike): FormKey | null {
   return null
 }
 
+/* ------------------------------ Yaş (seviye 4) ------------------------------ */
+
+export type AgeKey =
+  | "mini-kids"
+  | "children"
+  | "children-1"
+  | "children-2"
+  | "junior"
+  | "junior-1"
+  | "junior-2"
+  | "adult"
+  | "adult-1"
+  | "adult-2"
+
+/**
+ * METAM4 yaş ipuçları: önce kategori başlığı, sonra yarışma adı.
+ * "MINI KIDS" / "MINI COCUK" -> Mini Kids, "JUVENILE I/II" -> Children 1/2.
+ * Sıra önemlidir: önce 1-2'li özel haller, sonra genel haller.
+ */
+const AGE_RULES: { key: AgeKey; re: RegExp }[] = [
+  { key: "mini-kids", re: /\b(MINI KIDS|MINI COCUK|JUVENILE 0)\b/ },
+  { key: "children-1", re: /\b(CHILD 1|CHILDREN 1|CHILD1|JUVENILE I)\b/ },
+  { key: "children-2", re: /\b(CHILD 2|CHILDREN 2|CHILD2|JUVENILE II)\b/ },
+  { key: "junior-1", re: /\b(JUNIOR 1|JUNIOR1|JUNIORS I)\b/ },
+  { key: "junior-2", re: /\b(JUNIOR 2|JUNIOR2|JUNIORS II)\b/ },
+  { key: "adult-1", re: /\b(ADULT 1|ADULT1)\b/ },
+  { key: "adult-2", re: /\b(ADULT 2|ADULT2)\b/ },
+  { key: "children", re: /\b(CHILD|CHILDREN|JUVENILE)\b/ },
+  { key: "junior", re: /\b(JUNIOR|JUNIORS)\b/ },
+  { key: "adult", re: /\b(ADULT|ADULTS|YOUTH)\b/ }
+]
+
+/** Yaş dalının, form id'si hariç ağaç yolu. */
+const AGE_PATH: Record<AgeKey, string[]> = {
+  "mini-kids": ["mk"],
+  children: ["children"],
+  "children-1": ["children", "children-1"],
+  "children-2": ["children", "children-2"],
+  junior: ["junior"],
+  "junior-1": ["junior", "junior-1"],
+  "junior-2": ["junior", "junior-2"],
+  adult: ["adult"],
+  "adult-1": ["adult", "adult-1"],
+  "adult-2": ["adult", "adult-2"]
+}
+
+/** Yaş tespiti: önce METAM4 kategori başlığı, sonra yarışma adı. */
+export function detectAge(cat: CategoryLike): AgeKey | null {
+  for (const src of [norm(cat.title ?? ""), norm(cat.name ?? "")]) {
+    for (const rule of AGE_RULES) {
+      if (rule.re.test(src)) return rule.key
+    }
+  }
+  return null
+}
+
 /* --------------------------- Stil (seviye 2) seçimi --------------------------- */
 
 const SPECIAL_COUPLE_STYLES: { re: RegExp; id: string }[] = [
@@ -93,9 +149,21 @@ export function placeCategory(cat: CategoryLike): string[] | null {
   const name = norm(cat.name ?? "")
   const hay = `${title} ${name}`
   const form = detectForm(cat)
+  const age = detectAge(cat)
 
-  const withForm = (base: string[], prefix: string): string[] =>
-    form ? [...base, `${prefix}-${form}`] : base
+  /**
+   * Form yolu + yaş dalları.
+   * Müşteri isteği: Solo ve Duo formları yaş gruplarına ayrılır;
+   * Grup/Formasyon/Production düz kalır.
+   */
+  const withForm = (base: string[], prefix: string): string[] => {
+    if (!form) return base
+    const node = `${prefix}-${form}`
+    if ((form === "solo" || form === "duo") && age) {
+      return [...base, node, ...AGE_PATH[age].map((s) => `${node}-${s}`)]
+    }
+    return [...base, node]
+  }
 
   switch (disc) {
     // METAM4 "dans_show" -> müşteri ağacında "Dans Show" (alt kategorisiz)

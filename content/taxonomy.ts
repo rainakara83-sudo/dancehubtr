@@ -4,6 +4,11 @@
  * Seviye 1: ana dal   (Performing Arts, Special Couple Dances, Dans Show ...)
  * Seviye 2: stil      (Ballet, Salsa, Disco Slow ...)
  * Seviye 3: form      (Solo / Duo / Group / Formation / Production)
+ * Seviye 4: yaş grubu (Mini Kids, Children 1-2, Junior 1-2, Adult 1-2)
+ *
+ * Müşteri isteği (2 Aralık 2026): Solo ve Duo kategorileri yaş gruplarına
+ * ayrılarak açılır. Mini Kids'de 1-2 ayrımı yoktur; Children, Junior ve
+ * Adult grupları 1-2 olarak bölünür.
  *
  * Ağaç sabittir ve müşterinin liste sırasını birebir izler; METAM4'ten gelen
  * kategoriler bu ağacın uygun dalına eşlenir (bkz. lib/taxonomy.ts).
@@ -21,19 +26,54 @@ export type TaxonNode = {
 
 /* ------------------------------- Form başlıkları ------------------------------- */
 
-const SOLO = "Solo (Mini Kids-Children -Junior-Adult)"
-const BALLET_SOLO = "Solo (Open-Repertuar) (Mini Kids-Children -Junior-Adult)"
-const DUO = "Duo (F-F/M-M/F-M) (Mini Kids-Children -Junior-Adult)"
+const DUO = "Duo (F-F/M-M/F-M)"
 const GROUP = "Group (Mini Kids-Children -Junior-Adult)"
 const FORMATION = "Formation (Mini Kids-Children -Junior-Adult)"
 const PRODUCTION = "Production"
-const AGE = "Mini Kids-Children -Junior-Adult"
+const AGE_ROW = "Mini Kids-Children -Junior-Adult"
 
-/** Bir stilin altına beş formu (Solo/Duo/Group/Formation/Production) ekler. */
-function forms(prefix: string, soloLabel: string = SOLO): TaxonNode[] {
+/**
+ * Yaş dalları: Mini Kids / Children (1-2) / Junior (1-2) / Adult (1-2).
+ * Alt dalların id'si ön ekli form id'si ile üretilir: "<form>-children-1".
+ */
+function ages(prefix: string): TaxonNode[] {
   return [
-    { id: `${prefix}-solo`, label: soloLabel },
-    { id: `${prefix}-duo`, label: DUO },
+    { id: `${prefix}-mk`, label: "Mini Kids" },
+    {
+      id: `${prefix}-children`,
+      label: "Children",
+      children: [
+        { id: `${prefix}-children-1`, label: "Children 1" },
+        { id: `${prefix}-children-2`, label: "Children 2" }
+      ]
+    },
+    {
+      id: `${prefix}-junior`,
+      label: "Junior",
+      children: [
+        { id: `${prefix}-junior-1`, label: "Junior 1" },
+        { id: `${prefix}-junior-2`, label: "Junior 2" }
+      ]
+    },
+    {
+      id: `${prefix}-adult`,
+      label: "Adult",
+      children: [
+        { id: `${prefix}-adult-1`, label: "Adult 1" },
+        { id: `${prefix}-adult-2`, label: "Adult 2" }
+      ]
+    }
+  ]
+}
+
+/**
+ * Bir stilin altına beş formu ekler.
+ * Solo ve Duo yaş gruplarına ayrılır; Grup/Formasyon/Production düz kalır.
+ */
+function forms(prefix: string, soloLabel: string = "Solo"): TaxonNode[] {
+  return [
+    { id: `${prefix}-solo`, label: soloLabel, children: ages(`${prefix}-solo`) },
+    { id: `${prefix}-duo`, label: DUO, children: ages(`${prefix}-duo`) },
     { id: `${prefix}-group`, label: GROUP },
     { id: `${prefix}-formation`, label: FORMATION },
     { id: `${prefix}-production`, label: PRODUCTION }
@@ -47,7 +87,7 @@ export const TAXONOMY: TaxonNode[] = [
     id: "performing-arts",
     label: "Performing Arts",
     children: [
-      { id: "pa-ballet", label: "Ballet", children: forms("pa-ballet", BALLET_SOLO) },
+      { id: "pa-ballet", label: "Ballet", children: forms("pa-ballet", "Solo (Open-Repertuar)") },
       { id: "pa-character", label: "Character Dance" },
       {
         id: "pa-modern",
@@ -59,7 +99,7 @@ export const TAXONOMY: TaxonNode[] = [
       {
         id: "pa-improvisation",
         label: "Improvisation",
-        children: [{ id: "pa-improvisation-age", label: AGE }]
+        children: [{ id: "pa-improvisation-age", label: AGE_ROW }]
       }
     ]
   },
@@ -88,7 +128,7 @@ export const TAXONOMY: TaxonNode[] = [
       {
         id: "d-improvisation",
         label: "Improvisation Disco Dance",
-        children: [{ id: "d-improvisation-age", label: AGE }]
+        children: [{ id: "d-improvisation-age", label: AGE_ROW }]
       },
       {
         id: "d-special-couple",

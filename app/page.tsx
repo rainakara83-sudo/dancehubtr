@@ -104,7 +104,7 @@ export default async function Home() {
                 </div>
               </div>
               <div className="absolute -bottom-7 -right-5 hidden rounded-xl2 bg-sun px-6 py-4 shadow-card sm:block">
-                <p className="display text-3xl text-navy">2026</p>
+                <p className="display text-3xl text-navy">2027</p>
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-navy/60">sezon</p>
               </div>
             </div>

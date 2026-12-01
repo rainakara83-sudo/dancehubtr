@@ -52,7 +52,10 @@ export const site = {
 
   // Sonuçlar bölümünde yarışma seçici (SS4)
   competitions: [
-    { name: "METAMORFOZ DANCE COMPETITION", eps: "EPS 5", date: "14 Şubat 2026", city: "İstanbul", live: true },
+    // Yaklaşan etkinlik: METAMORFOZ 2027 (EPS 6). Sonuçlar yayınlanana kadar
+    // veritabanında results_published=false kalır.
+    { name: "METAMORFOZ DANCE COMPETITION", eps: "EPS 6", date: "22-25 Ocak 2027", city: "Bursa", live: true },
+    { name: "METAMORFOZ DANCE COMPETITION", eps: "EPS 5", date: "14 Şubat 2026", city: "İstanbul", live: false },
     { name: "LOZENGE DANCE COMPETITION", eps: "EPS 4", date: "21 Aralık 2025", city: "İstanbul", live: false },
     { name: "METAMORFOZ DANCE COMPETITION", eps: "EPS 4", date: "05 Kasım 2025", city: "İstanbul", live: false },
     { name: "LOZENGE DANCE COMPETITION", eps: "EPS 3", date: "18 Eylül 2025", city: "İstanbul", live: false }

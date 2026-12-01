@@ -103,7 +103,11 @@ export async function getEventResults(slug?: string | null): Promise<EventResult
         .select("result_id, label, full_name, mark")
         .in("event_category_id", catIds)
     ])
-    allResults = (res.data ?? []) as ResultRow[]
+    // Kamuya açık ad: numarasız "Guest" + sırt numarası ayrıca gösterilir
+    allResults = ((res.data ?? []) as ResultRow[]).map((r) => ({
+      ...r,
+      display_name: publicLabel(r)
+    }))
     allScores = (sc.data ?? []) as ScoreRow[]
   }
 
@@ -133,6 +137,21 @@ export async function getEventResults(slug?: string | null): Promise<EventResult
       )
     ).length
   }
+}
+
+/**
+ * Kamuya açık performans adı.
+ *
+ * Müşteri isteği (Aralık 2026): numara yazılmıyor, sadece "Guest".
+ * Performansı ayırt etmek için sırt numarası (bib_number) ayrıca gösterilir.
+ * Koreografi adı varsa o korunur.
+ */
+export function publicLabel(row: {
+  guest_number?: number | null
+  choreography_title?: string | null
+}): string {
+  if (row.guest_number !== null && row.guest_number !== undefined) return "Guest"
+  return row.choreography_title || "Guest"
 }
 
 /**

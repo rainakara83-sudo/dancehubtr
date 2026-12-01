@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useState } from "react"
 import { site } from "@/content/site"
 import { NAV } from "@/content/nav"
@@ -43,9 +44,14 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-50 border-b border-navy/10 bg-white/90 backdrop-blur-md">
       <div className="shell flex h-16 items-center justify-between gap-6">
-        <a href="/" aria-label="DanceHubTr ana sayfa">
+        <Link
+          href="/"
+          aria-label="DanceHubTr ana sayfa"
+          title="Ana sayfa"
+          className="group cursor-pointer transition hover:opacity-75"
+        >
           <Logo />
-        </a>
+        </Link>
 
         <nav className="hidden items-center gap-8 md:flex">
           {NAV.map((n) => (

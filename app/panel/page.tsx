@@ -700,7 +700,8 @@ function EditDrawer({
               Yayınlanan kimlik
             </h4>
             <p className="mt-1 text-xs text-muted">
-              Sitede ya <b>koreografi adı</b> ya da <b>Guest N</b> görünür.
+              Sitede ya <b>koreografi adı</b> ya da <b>Guest</b> görünür; performanslar
+              <b>sırt numarası</b> ile ayırt edilir.
             </p>
 
             <div className="mt-3 rounded-xl border border-navy/10 bg-white p-3">

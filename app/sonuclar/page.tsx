@@ -209,6 +209,11 @@ export default async function SonuclarPage({
                       <span className="font-semibold break-words text-navy">
                         {r.display_name}
                       </span>
+                      {r.bib_number !== null && r.bib_number !== undefined && (
+                        <span className="shrink-0 rounded-full bg-navy/5 px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.1em] text-navy/60">
+                          No {r.bib_number}
+                        </span>
+                      )}
                       {r.choreography_title && (
                         <span className="shrink-0 rounded-full bg-orange/10 px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.1em] text-orange">
                           koreografi
@@ -245,6 +250,7 @@ export default async function SonuclarPage({
             <thead>
               <tr className="border-b border-navy/10 text-[0.65rem] uppercase tracking-[0.15em] text-navy/50">
                 <th className="px-6 py-3">Sıra</th>
+                <th className="px-6 py-3">Sırt No</th>
                 <th className="px-6 py-3">Performans</th>
                 <th className="px-6 py-3">Kulüp</th>
                 <th className="px-6 py-3">
@@ -267,6 +273,11 @@ export default async function SonuclarPage({
                     <td className="px-6 py-3">
                       <span className="display text-lg text-orange">
                         {r.place_label ?? r.place ?? "—"}
+                      </span>
+                    </td>
+                    <td className="px-6 py-3">
+                      <span className="font-mono text-sm text-navy/70">
+                        {r.bib_number ?? "—"}
                       </span>
                     </td>
                     <td className="px-6 py-3">
@@ -323,8 +334,9 @@ export default async function SonuclarPage({
           </h1>
           <p className="mt-4 max-w-2xl text-navy/70">
             Her yarışmanın sonucu, jüri puanlarıyla birlikte. Kimliğin korunur:
-            sitede koreografi adı ya da <strong>Guest N</strong> görünür, dansçı
-            adları yalnızca masa hakemi panelinde saklanır.
+            sitede koreografi adı ya da <strong>Guest</strong> görünür, her
+            performansın <strong>sırt numarası</strong> yazılır; dansçı adları
+            yalnızca masa hakemi panelinde saklanır.
           </p>
         </div>
       </section>

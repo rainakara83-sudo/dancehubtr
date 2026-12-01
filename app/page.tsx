@@ -201,7 +201,8 @@ export default async function Home() {
                 Masa hakemi yarışma bitiminde sonuçları yükler. Seyirci sırayı, toplamı ve
                 hangi jüri kaç verdiğini tek ekranda görür. Dansçıların kimliği gizli kalır —
                 sahnede <strong className="text-navy">koreografi adı</strong> ya da{" "}
-                <strong className="text-navy">Guest N</strong> olarak anılır.
+                <strong className="text-navy">Guest</strong> olarak anılır; her
+                performansın <strong className="text-navy">sırt numarası</strong> yazılır.
               </p>
             </div>
             <a href="#yarismalar" className="btn-ghost shrink-0">
@@ -288,6 +289,11 @@ export default async function Home() {
                         <p className="display text-lg break-words text-navy">
                           {r.display_name}
                         </p>
+                        {r.bib_number !== null && r.bib_number !== undefined && (
+                          <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-navy/50">
+                            Sırt No {r.bib_number}
+                          </p>
+                        )}
                         {r.choreography_title && (
                           <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
                             Koreografi adı
@@ -330,6 +336,9 @@ export default async function Home() {
                         Sıra
                       </th>
                       <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
+                        Sırt No
+                      </th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
                         Performans
                       </th>
                       <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
@@ -369,6 +378,9 @@ export default async function Home() {
                         </td>
                         <td className="px-6 py-5">
                           <p className="display text-lg text-navy">{r.display_name}</p>
+                          <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-navy/50">
+                            Sırt No {r.bib_number ?? "—"}
+                          </p>
                           {r.choreography_title && (
                             <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
                               Koreografi adı

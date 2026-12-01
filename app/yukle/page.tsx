@@ -316,10 +316,10 @@ export default function YuklePage() {
                   </p>
                   <p className="mt-2 text-sm leading-relaxed text-navy/70">
                     Sitede <strong>koreografi adı</strong> varsa o, yoksa{" "}
-                    <strong>Guest N</strong> görünecek. Gerçek dansçı adları{" "}
+                    <strong>Guest</strong> görünecek. Gerçek dansçı adları{" "}
                     <strong>hiçbir zaman</strong> herkese açık sayfada yayınlanmaz; yalnızca
                     panelde görünür. {titled} kayıtta koreografi adı bulundu,{" "}
-                    {rows.length - titled} kayıt <strong>Guest N</strong> olarak yayınlanacak.
+                    {rows.length - titled} kayıt <strong>Guest</strong> olarak yayınlanacak.
                   </p>
                   <div className="mt-4 max-h-64 overflow-y-auto rounded-xl2 bg-white">
                     <table className="w-full text-left text-sm">
@@ -348,7 +348,7 @@ export default function YuklePage() {
                             <td className="px-4 py-2 text-navy/45">{r.category}</td>
                             <td className="px-4 py-2 font-semibold text-navy">
                               {r.name || (
-                                <span className="text-orange">Guest {r.guestNumber}</span>
+                                <span className="text-orange">Guest</span>
                               )}
                             </td>
                             <td className="px-4 py-2 text-navy/45">{r.realName || "—"}</td>

@@ -18,11 +18,13 @@ export const site = {
   pillars: [
     {
       title: "Yarışma Takvimi",
-      body: "Tüm sezonun etkinliklerini keşfet, tarih veya şehre göre filtrele."
+      body: "Tüm sezonun etkinliklerini keşfet, tarih veya şehre göre filtrele.",
+      href: "/#yarismalar"
     },
     {
       title: "Resmî Sonuç Arşivi",
-      body: "Geçmiş tüm yarışmaların sonuçlarına ve puan detaylarına anında ulaş."
+      body: "Geçmiş tüm yarışmaların sonuçlarına ve puan detaylarına anında ulaş.",
+      href: "/sonuclar"
     }
   ],
 

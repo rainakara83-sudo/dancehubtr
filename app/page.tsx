@@ -144,10 +144,19 @@ export default async function Home() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:w-[30rem]">
               {site.pillars.map((p) => (
-                <div key={p.title} className="rounded-xl2 bg-white p-5 shadow-card">
-                  <p className="display text-lg text-navy">{p.title}</p>
+                <Link
+                  key={p.title}
+                  href={p.href}
+                  className="group rounded-xl2 bg-white p-5 shadow-card transition duration-300 hover:-translate-y-1"
+                >
+                  <p className="display text-lg text-navy">
+                    {p.title}
+                    <span className="ml-2 inline-block text-orange transition group-hover:translate-x-1">
+                      &rarr;
+                    </span>
+                  </p>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted">{p.body}</p>
-                </div>
+                </Link>
               ))}
             </div>
           </div>

@@ -9,7 +9,8 @@
 -- (results_published = false) -> ana sayfadaki sonuç tablosu 4. METAMORFOZ
 -- (2024) sonuçlarını göstermeye devam eder.
 --
--- KULLANIM: Bu dosyayı Supabase SQL Editor'a yapıştırıp Run'a bas.
+-- NOT: events tablosunda updated_at kolonu YOK -> set listesinde kullanilamaz.
+-- KULLANIM: Supabase SQL Editor'a yapıştırıp Run'a bas.
 -- =====================================================================
 
 update public.events
@@ -18,30 +19,20 @@ update public.events
        subtitle          = '22-25.01.2027 - BURSA',
        city              = 'Bursa',
        start_date        = date '2027-01-22',
+       end_date          = date '2027-01-25',
        status            = 'published',
-       results_published = false,
-       updated_at        = now()
+       results_published = false
  where slug = 'metamorfoz-2026';
+
+-- 4. METAMORFOZ'un end_date'i yanlislikla 2026-02-14 kalmis (etiket degisimi
+-- sirasinda) -> gercek yarisma tek gundu (22.12.2024), duzeltilir.
+update public.events
+   set end_date = start_date
+ where slug = 'metamorfoz-4';
 
 -- =====================================================================
 -- DOGRULAMA
 -- =====================================================================
-select slug, title, subtitle, city, start_date, status, results_published
+select slug, title, subtitle, city, start_date, end_date, status, results_published
   from public.events
  order by start_date desc;
-
--- Etkinlik başına kategori/performans/sonuç sayısı
--- (2027 boş olmalı, 2024 dolu)
-select e.slug,
-       e.title,
-       e.start_date,
-       (select count(*) from public.event_categories ec where ec.event_id = e.id) as kategori,
-       (select count(*) from public.performances p
-          join public.event_categories ec on ec.id = p.event_category_id
-         where ec.event_id = e.id) as performans,
-       (select count(*) from public.results r
-          join public.performances p on p.id = r.performance_id
-          join public.event_categories ec on ec.id = p.event_category_id
-         where ec.event_id = e.id) as sonuc
-  from public.events e
- order by e.start_date desc;

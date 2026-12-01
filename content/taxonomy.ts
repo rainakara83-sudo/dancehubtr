@@ -87,7 +87,31 @@ export const TAXONOMY: TaxonNode[] = [
     id: "performing-arts",
     label: "Performing Arts",
     children: [
-      { id: "pa-ballet", label: "Ballet", children: forms("pa-ballet", "Solo (Open-Repertuar)") },
+      {
+        id: "pa-ballet",
+        label: "Ballet",
+        children: [
+          // Müşteri isteği: Ballet Solo "Open" ve "Repertuar" olarak ikiye ayrılır,
+          // her birinin altında yaş grupları yer alır.
+          {
+            id: "pa-ballet-solo",
+            label: "Solo (Open-Repertuar)",
+            children: [
+              {
+                id: "pa-ballet-solo-open",
+                label: "Open",
+                children: ages("pa-ballet-solo-open")
+              },
+              {
+                id: "pa-ballet-solo-repertuar",
+                label: "Repertuar",
+                children: ages("pa-ballet-solo-repertuar")
+              }
+            ]
+          },
+          ...forms("pa-ballet").slice(1)
+        ]
+      },
       { id: "pa-character", label: "Character Dance" },
       {
         id: "pa-modern",

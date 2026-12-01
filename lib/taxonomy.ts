@@ -120,6 +120,25 @@ export function detectAge(cat: CategoryLike): AgeKey | null {
   return null
 }
 
+/* -------------------------- Repertuvar (Open / Repertuar) -------------------------- */
+
+/**
+ * Ballet Solo'su "Open" ve "Repertuar" olarak ikiye ayrılır.
+ * İşareti olmayan kategoriler ayrım yapılamadığı için "Solo" dalında kalır.
+ */
+export function repertoireOf(cat: CategoryLike): "open" | "repertuar" | null {
+  for (const src of [norm(cat.title ?? ""), norm(cat.name ?? "")]) {
+    if (/\b(OPEN|SERBEST)\b/.test(src)) return "open"
+    if (
+      /\b(REPERTOIRE|REPERTOUAR|REPERTUAR|REPERTOAR|REPERTUAR|REPTUAR|REPTUAIRE|REPTUARE)\b/.test(
+        src
+      )
+    )
+      return "repertuar"
+  }
+  return null
+}
+
 /* --------------------------- Stil (seviye 2) seçimi --------------------------- */
 
 const SPECIAL_COUPLE_STYLES: { re: RegExp; id: string }[] = [
@@ -158,6 +177,16 @@ export function placeCategory(cat: CategoryLike): string[] | null {
    */
   const withForm = (base: string[], prefix: string): string[] => {
     if (!form) return base
+
+    // Ballet Solo: once "Open" / "Repertuar", sonra yaş grupları
+    if (prefix === "pa-ballet" && form === "solo") {
+      const rep = repertoireOf(cat)
+      if (!rep) return [...base, `${prefix}-solo`]
+      const repNode = `${prefix}-solo-${rep}`
+      const ageTail = age ? AGE_PATH[age].map((s) => `${repNode}-${s}`) : []
+      return [...base, `${prefix}-solo`, repNode, ...ageTail]
+    }
+
     const node = `${prefix}-${form}`
     if ((form === "solo" || form === "duo") && age) {
       return [...base, node, ...AGE_PATH[age].map((s) => `${node}-${s}`)]

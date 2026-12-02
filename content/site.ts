@@ -52,6 +52,19 @@ export const site = {
     { role: "Jüri", desc: "Oylarınız güvence altında; tamamen şeffaf ve adil bir değerlendirme süreci." }
   ],
 
+  // Hero'daki "Yaklaşan etkinlik" bloğu — şu anki etkinlik.
+  // Müşteri isteği (2 Aralık 2026): bu blok artık yalnızca "yaklaşan
+  // etkinlikler" yazmıyor, METAMORFOZ 2027'yi gösteriyor ve tıklanınca
+  // "Yarışmalar" bölümüne gidiyor.
+  nextEvent: {
+    label: "Yaklaşan etkinlik",
+    name: "METAMORFOZ 2027",
+    eps: "EPS 6",
+    date: "22-25 Ocak 2027",
+    city: "Bursa",
+    href: "/#yarismalar"
+  },
+
   // Sonuçlar bölümünde yarışma seçici (SS4)
   competitions: [
     // Yaklaşan etkinlik: METAMORFOZ 2027 (EPS 6). Sonuçlar yayınlanana kadar

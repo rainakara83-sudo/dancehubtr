@@ -100,22 +100,33 @@ export default async function Home() {
               </div>
             </div>
 
-            {/* Görsel yerine grafik blok */}
+            {/* Görsel yerine grafik blok — tıklanınca yaklaşan etkinliğe gider */}
             <div className="relative mx-auto w-full max-w-md lg:max-w-none">
-              <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl3 bg-navy shadow-card">
+              <a
+                href={site.nextEvent.href}
+                aria-label={`${site.nextEvent.name} — yaklaşan etkinlik`}
+                className="group relative block aspect-[4/5] w-full overflow-hidden rounded-xl3 bg-navy shadow-card transition hover:shadow-lift"
+              >
                 <div className="absolute inset-0 stripe-orange" />
                 <div className="absolute inset-x-0 top-0 h-1/2 bg-orange" />
-                <div className="absolute left-1/2 top-1/2 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full border-[18px] border-sun/90" />
+                <div className="absolute left-1/2 top-1/2 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full border-[18px] border-sun/90 transition group-hover:scale-105" />
                 <div className="absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
                 <div className="absolute bottom-0 inset-x-0 bg-navy/95 p-6">
-                  {/* SS3: "IS GROUP PRESENTS" kaldırıldı */}
-                  <p className="display text-xl leading-[1.05] text-white sm:text-2xl">
-                    yaklaşan
-                    <br />
-                    etkinlikler<span className="text-sun">.</span>
+                  <p className="text-xs font-bold uppercase tracking-[0.25em] text-sun">
+                    {site.nextEvent.label}
                   </p>
+                  <p className="display mt-2 text-2xl leading-[1.05] text-white sm:text-3xl">
+                    {site.nextEvent.name}
+                  </p>
+                  <p className="mt-2 text-sm font-semibold text-white/70">
+                    {site.nextEvent.eps} · {site.nextEvent.date} · {site.nextEvent.city}
+                  </p>
+                  <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-sun px-4 py-1.5 text-xs font-bold uppercase tracking-[0.15em] text-navy transition group-hover:bg-sun-dark">
+                    Etkinliği gör
+                    <span aria-hidden>→</span>
+                  </span>
                 </div>
-              </div>
+              </a>
               <div className="absolute -bottom-7 -right-5 hidden rounded-xl2 bg-sun px-6 py-4 shadow-card sm:block">
                 <p className="display text-3xl text-navy">2027</p>
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-navy/60">sezon</p>

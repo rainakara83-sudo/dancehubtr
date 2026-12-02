@@ -67,15 +67,48 @@ function ages(prefix: string): TaxonNode[] {
 }
 
 /**
+ * Cinsiyet dalları: F (Kadın) / M (Erkek). Altlarında yaş grupları yer alır.
+ * Müşteri isteği (2 Aralık 2026): Solo ve Duo kategorilerine F/M eklendi.
+ */
+function genders(prefix: string): TaxonNode[] {
+  return [
+    { id: `${prefix}-f`, label: "F (Kadın)", children: ages(`${prefix}-f`) },
+    { id: `${prefix}-m`, label: "M (Erkek)", children: ages(`${prefix}-m`) }
+  ]
+}
+
+/** Çift kategorileri: F-F / M-M / F-M. */
+function couples(prefix: string): TaxonNode[] {
+  return [
+    { id: `${prefix}-ff`, label: "F-F", children: ages(`${prefix}-ff`) },
+    { id: `${prefix}-mm`, label: "M-M", children: ages(`${prefix}-mm`) },
+    { id: `${prefix}-fm`, label: "F-M", children: ages(`${prefix}-fm`) }
+  ]
+}
+
+/** Düz F/M dalları (yaş ayrımı olmayan formlar). */
+function plainGenders(prefix: string): TaxonNode[] {
+  return [
+    { id: `${prefix}-f`, label: "F (Kadın)" },
+    { id: `${prefix}-m`, label: "M (Erkek)" }
+  ]
+}
+
+/**
  * Bir stilin altına beş formu ekler.
- * Solo ve Duo yaş gruplarına ayrılır; Grup/Formasyon/Production düz kalır.
+ * Solo ve Duo: cinsiyet -> yaş grupları. Grup/Formasyon: düz F/M.
+ * Production düz kalır. (İmprovisation'ın hiç formu yok -> F/M eklenmez.)
  */
 function forms(prefix: string, soloLabel: string = "Solo"): TaxonNode[] {
   return [
-    { id: `${prefix}-solo`, label: soloLabel, children: ages(`${prefix}-solo`) },
-    { id: `${prefix}-duo`, label: DUO, children: ages(`${prefix}-duo`) },
-    { id: `${prefix}-group`, label: GROUP },
-    { id: `${prefix}-formation`, label: FORMATION },
+    { id: `${prefix}-solo`, label: soloLabel, children: genders(`${prefix}-solo`) },
+    { id: `${prefix}-duo`, label: DUO, children: couples(`${prefix}-duo`) },
+    { id: `${prefix}-group`, label: GROUP, children: plainGenders(`${prefix}-group`) },
+    {
+      id: `${prefix}-formation`,
+      label: FORMATION,
+      children: plainGenders(`${prefix}-formation`)
+    },
     { id: `${prefix}-production`, label: PRODUCTION }
   ]
 }
@@ -100,12 +133,12 @@ export const TAXONOMY: TaxonNode[] = [
               {
                 id: "pa-ballet-solo-open",
                 label: "Open",
-                children: ages("pa-ballet-solo-open")
+                children: genders("pa-ballet-solo-open")
               },
               {
                 id: "pa-ballet-solo-repertuar",
                 label: "Repertuar",
-                children: ages("pa-ballet-solo-repertuar")
+                children: genders("pa-ballet-solo-repertuar")
               }
             ]
           },

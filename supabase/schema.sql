@@ -134,6 +134,7 @@ create table if not exists public.performances (
   real_name          text,                  -- GİZLİ — panel/publika asla görmez
   choreography_title text,                  -- "SICAK BIR YUVA" gibi
   guest_number       int,                   -- koreografi adı yoksa 1..N
+  gender             text,                  -- 'F' kadın / 'M' erkek / 'FF','MM','FM' çift
   is_guest           boolean not null default false,
   display_name       text generated always as (
                        case
@@ -143,7 +144,8 @@ create table if not exists public.performances (
                      ) stored,
   created_at         timestamptz not null default now(),
   constraint guest_pair unique (event_category_id, guest_number),
-  constraint identity_present check (choreography_title is not null or guest_number is not null)
+  constraint identity_present check (choreography_title is not null or guest_number is not null),
+  constraint performances_gender_check check (gender is null or gender in ('F','M','FF','MM','FM'))
 );
 create index if not exists performances_cat_idx  on public.performances(event_category_id);
 create index if not exists performances_club_idx on public.performances(club_id);
@@ -404,7 +406,8 @@ select
   p.display_name,
   p.is_guest,
   p.guest_number,
-  p.choreography_title
+  p.choreography_title,
+  p.gender
 from public.performances p
 left join public.clubs c on c.id = p.club_id;
 
@@ -426,7 +429,8 @@ select
   pp.bib_number,
   pp.club_id,
   pp.club_name,
-  pp.event_category_id
+  pp.event_category_id,
+  pp.gender
 from public.results r
 join public.public_performances pp on pp.id = r.performance_id;
 

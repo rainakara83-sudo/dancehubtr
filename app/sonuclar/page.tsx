@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { getEventResults, isPlacementMode, sortByPlace, type CategoryRow, type ResultRow, type ScoreRow } from "@/lib/results"
-import { buildTaxonomyTree, type BuiltNode } from "@/lib/taxonomy"
+import { asciiUpper, buildTaxonomyTree, detectForm, type BuiltNode } from "@/lib/taxonomy"
+import { categoryGenderCode, genderLabel } from "@/lib/gender.mjs"
 import { SiteHeader } from "@/components/SiteHeader"
 
 // Sonuçlar her yayında değişir -> her istekte taze çekilir
@@ -54,7 +55,7 @@ function TreeView({
     if (!node.categories.length) {
       return (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl2 border border-dashed border-navy/15 bg-white/40 px-4 py-3">
-          <span className="text-sm font-semibold text-navy/55">{node.label}</span>
+          <span className="text-sm font-semibold text-navy/55">{asciiUpper(node.label)}</span>
           <span className="text-[0.65rem] font-bold uppercase tracking-[0.12em] text-navy/35">
             Sonuç yok
           </span>
@@ -64,7 +65,7 @@ function TreeView({
     return (
       <div className="rounded-xl2 border border-navy/10 bg-white/60 p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-navy/10 pb-3">
-          <h4 className="display text-base text-navy">{node.label}</h4>
+          <h4 className="display text-base text-navy">{asciiUpper(node.label)}</h4>
           <span className="text-xs font-semibold uppercase tracking-[0.12em] text-navy/45">
             {total} performans
           </span>
@@ -83,7 +84,7 @@ function TreeView({
           <span className="text-orange transition group-open:rotate-90" aria-hidden>
             &#9654;
           </span>
-          <span className="display text-lg text-navy">{node.label}</span>
+          <span className="display text-lg text-navy">{asciiUpper(node.label)}</span>
         </span>
         <span className="text-xs font-bold uppercase tracking-[0.12em] text-navy/45">
           {total > 0 ? `${total} performans` : "Sonuç yok"}
@@ -162,6 +163,19 @@ export default async function SonuclarPage({
   const { tree, unmatched } = buildTaxonomyTree(categories)
   const leftover = unmatched.filter((c) => (counts.get(c.id) ?? 0) > 0)
 
+  // Kategori -> cinsiyet kodu. DB'de yoksa kategori başlığından türetilir
+  // (aynı kural: lib/gender.mjs).
+  const catGender = new Map<string, string | null>()
+  for (const c of categories) {
+    catGender.set(c.id, categoryGenderCode(c.title, c.name, detectForm(c)))
+  }
+
+  /** Performansın cinsiyet etiketi: DB'deki kod, yoksa kategori başlığı. */
+  const genderOf = (r: ResultRow, catId: string): string | null => {
+    const code = r.gender ?? catGender.get(catId) ?? null
+    return genderLabel(code)
+  }
+
   /** Tek bir METAM4 kategorisinin sonuç kartı. */
   const renderCategory = (cat: CategoryRow) => {
     const catResults = sortByPlace(
@@ -209,6 +223,11 @@ export default async function SonuclarPage({
                       <span className="font-semibold break-words text-navy">
                         {r.display_name}
                       </span>
+                      {genderOf(r, cat.id) && (
+                        <span className="shrink-0 rounded-full bg-orange/10 px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.1em] text-orange">
+                          {genderOf(r, cat.id)}
+                        </span>
+                      )}
                       {r.bib_number !== null && r.bib_number !== undefined && (
                         <span className="shrink-0 rounded-full bg-navy/5 px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.1em] text-navy/60">
                           No {r.bib_number}
@@ -284,6 +303,11 @@ export default async function SonuclarPage({
                       <span className="font-semibold text-navy">
                         {r.display_name}
                       </span>
+                      {genderOf(r, cat.id) && (
+                        <span className="ml-2 rounded-full bg-orange/10 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-[0.1em] text-orange">
+                          {genderOf(r, cat.id)}
+                        </span>
+                      )}
                       {r.choreography_title && (
                         <span className="ml-2 rounded-full bg-orange/10 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-[0.1em] text-orange">
                           koreografi

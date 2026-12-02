@@ -4,6 +4,8 @@ import BeklemeFormu from "@/components/BeklemeFormu"
 import { SiteHeader, Logo } from "@/components/SiteHeader"
 import { NAV } from "@/content/nav"
 import { getEventResults, isPlacementMode, sortByPlace } from "@/lib/results"
+import { detectForm } from "@/lib/taxonomy"
+import { categoryGenderCode, genderLabel } from "@/lib/gender.mjs"
 
 // Ana sayfa en fazla 5 dakikada bir yenilenir (sonuçlar değişebilir)
 export const revalidate = 300
@@ -21,9 +23,16 @@ export default async function Home() {
   // Ana sayfadaki önizleme: en son yayınlanan yarışmanın ilk kategorisi
   const latest = (() => {
     if (!selected || !categories.length) return null
-    // Sonucu olan ilk kategori (bazi kategorilerde sonuc olmayabilir)
+    // Sonucu olan ilk kategori (bazi kategorilerde sonuc olmayabilir).
+    // Cinsiyeti belli olan varsa onu tercih et (rozet görünsün).
+    const withResults = categories.filter((c) =>
+      results.some((r) => r.event_category_id === c.id)
+    )
     const cat =
-      categories.find((c) => results.some((r) => r.event_category_id === c.id)) ??
+      withResults.find(
+        (c) => categoryGenderCode(c.title, c.name, detectForm(c)) != null
+      ) ??
+      withResults[0] ??
       categories[0]
     const rows = sortByPlace(
       results.filter((r) => r.event_category_id === cat.id)
@@ -44,7 +53,11 @@ export default async function Home() {
     const placement = isPlacementMode(
       results.filter((r) => r.event_category_id === cat.id)
     )
-    return { event: selected, cat, rows, labels, marks, judges, placement }
+    // Cinsiyet: DB'deki kod, yoksa kategori başlığından türetilir
+    const catGender = categoryGenderCode(cat.title, cat.name, detectForm(cat))
+    const genderOf = (r: (typeof rows)[number]): string | null =>
+      genderLabel(r.gender ?? catGender)
+    return { event: selected, cat, rows, labels, marks, judges, placement, genderOf }
   })()
 
   return (
@@ -251,8 +264,10 @@ export default async function Home() {
 
           {/* Sonuç tablosu — gerçek veriden */}
           {latest ? (
-            <div className="mt-8 overflow-hidden rounded-xl3 border border-navy/10 bg-white shadow-card">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-navy/10 bg-navy px-6 py-5">
+            /* Müşteri isteği (2 Aralık 2026): sonuç kartı ilk açılışta KAPALI
+               gelir; başlığa tıklanınca açılır. */
+            <details className="group mt-8 overflow-hidden rounded-xl3 border border-navy/10 bg-white shadow-card">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 bg-navy px-6 py-5 transition hover:bg-navy-deep">
                 <div>
                   <p className="display text-xl text-white">
                     {latest.event.title} · {latest.cat.title || latest.cat.name}
@@ -261,13 +276,18 @@ export default async function Home() {
                     {latest.event.subtitle} · {latest.cat.discipline}
                   </p>
                 </div>
-                <Link
-                  href="/sonuclar"
-                  className="rounded-full bg-sun px-4 py-1.5 text-xs font-bold uppercase tracking-[0.15em] text-navy transition hover:bg-sun-dark"
-                >
-                  Tüm sonuçlar
-                </Link>
-              </div>
+                <span className="flex items-center gap-3">
+                  <span className="text-xs font-bold uppercase tracking-[0.15em] text-white/70 group-open:hidden">
+                    Sonuçları göster
+                  </span>
+                  <span className="hidden text-xs font-bold uppercase tracking-[0.15em] text-white/70 group-open:inline">
+                    Sonuçları gizle
+                  </span>
+                  <span className="text-sun transition group-open:rotate-90" aria-hidden>
+                    &#9654;
+                  </span>
+                </span>
+              </summary>
 
               {/* MOBİL: kart listesi */}
               <ul className="divide-y divide-navy/5 md:hidden">
@@ -289,6 +309,11 @@ export default async function Home() {
                         <p className="display text-lg break-words text-navy">
                           {r.display_name}
                         </p>
+                        {latest.genderOf(r) && (
+                          <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
+                            {latest.genderOf(r)}
+                          </p>
+                        )}
                         {r.bib_number !== null && r.bib_number !== undefined && (
                           <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-navy/50">
                             Sırt No {r.bib_number}
@@ -381,6 +406,11 @@ export default async function Home() {
                           <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-navy/50">
                             Sırt No {r.bib_number ?? "—"}
                           </p>
+                          {latest.genderOf(r) && (
+                            <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
+                              {latest.genderOf(r)}
+                            </p>
+                          )}
                           {r.choreography_title && (
                             <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
                               Koreografi adı
@@ -415,13 +445,21 @@ export default async function Home() {
                 </table>
               </div>
 
-              <div className="border-t border-navy/10 bg-cream px-6 py-4 text-xs text-muted">
-                Jüri:{" "}
-                {latest.judges.length
-                  ? latest.judges.map(([label, full]) => `${full} (${label})`).join(" · ")
-                  : "—"}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-navy/10 bg-cream px-6 py-4 text-xs text-muted">
+                <span>
+                  Jüri:{" "}
+                  {latest.judges.length
+                    ? latest.judges.map(([label, full]) => `${full} (${label})`).join(" · ")
+                    : "—"}
+                </span>
+                <Link
+                  href="/sonuclar"
+                  className="rounded-full bg-sun px-4 py-1.5 text-xs font-bold uppercase tracking-[0.15em] text-navy transition hover:bg-sun-dark"
+                >
+                  Tüm sonuçlar
+                </Link>
               </div>
-            </div>
+            </details>
           ) : (
             <div className="mt-8 rounded-xl3 border border-navy/10 bg-white p-8 text-center shadow-card">
               <p className="display text-xl text-navy">Henüz yayınlanmış sonuç yok</p>

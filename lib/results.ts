@@ -32,6 +32,12 @@ export type ResultRow = {
   bib_number: number | null
   club_name: string | null
   event_category_id: string
+  /**
+   * Cinsiyet kodu: "F" (Kadın), "M" (Erkek),
+   * çift kategorilerde "FF" / "MM" / "FM".
+   * (Kolonsuz view sürümünde gelmez; arayüz kategori başlığından türetir.)
+   */
+  gender?: string | null
 }
 
 export type ScoreRow = {
@@ -91,20 +97,31 @@ export async function getEventResults(slug?: string | null): Promise<EventResult
   let allResults: ResultRow[] = []
   let allScores: ScoreRow[] = []
   if (catIds.length) {
-    const [res, sc] = await Promise.all([
-      supabase
-        .from("public_results")
-        .select(
-          "id, performance_id, round, place, place_label, sum, marks, display_name, choreography_title, guest_number, bib_number, club_name, event_category_id"
-        )
-        .in("event_category_id", catIds),
+    const RESULT_COLS =
+      "id, performance_id, round, place, place_label, sum, marks, display_name, choreography_title, guest_number, bib_number, club_name, event_category_id"
+
+    const [resRows, sc] = await Promise.all([
+      (async () => {
+        // gender kolonu yeni eklendi: view henüz güncellenmemişse sorgu hata
+        // verir; bu durumda kolonsuz sorguya düşüyoruz -> SITE KIRILMAZ.
+        const withGender = await supabase
+          .from("public_results")
+          .select(`${RESULT_COLS}, gender`)
+          .in("event_category_id", catIds)
+        if (!withGender.error) return (withGender.data ?? []) as unknown[]
+        const plain = await supabase
+          .from("public_results")
+          .select(RESULT_COLS)
+          .in("event_category_id", catIds)
+        return (plain.data ?? []) as unknown[]
+      })(),
       supabase
         .from("public_judge_scores")
         .select("result_id, label, full_name, mark")
         .in("event_category_id", catIds)
     ])
     // Kamuya açık ad: numarasız "Guest" + sırt numarası ayrıca gösterilir
-    allResults = ((res.data ?? []) as ResultRow[]).map((r) => ({
+    allResults = (resRows as ResultRow[]).map((r) => ({
       ...r,
       display_name: publicLabel(r)
     }))

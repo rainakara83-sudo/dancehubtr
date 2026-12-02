@@ -1,4 +1,17 @@
 import { TAXONOMY, type TaxonNode } from "@/content/taxonomy"
+import { categoryGenderCode, guessFormCode } from "@/lib/gender.mjs"
+
+/**
+ * ASCII büyük harf: "Performing Arts" -> "PERFORMING ARTS".
+ *
+ * Sayfa lang="tr" olduğu için tarayıcının CSS büyük harf çevirisi "i" harfini
+ * "İ" yapıyordu. Müşteri isteği (2 Aralık 2026): düz "I" kullanılacak.
+ * Burada "en-US" yerelinde büyük harfe çevirip CSS'in dokunmamasını sağlıyoruz
+ * (metin zaten büyük harf olduğu için CSS no-op olur).
+ */
+export function asciiUpper(s: string): string {
+  return s.toLocaleUpperCase("en-US")
+}
 
 /** Türkçe büyük harf + aksan temizleme (eşleştirme için). */
 export function norm(s: string) {
@@ -42,26 +55,16 @@ export type FormKey = "solo" | "duo" | "group" | "formation" | "production"
  * Sıra önemlidir: "PRODUCTION" -> "FORMATION" -> "GROUP" -> "DUO" -> "SOLO".
  * "SO" (Solo Open), "S.KADIN" / "S.ERKEK" METAM4'ın yaş/tek kısa kodlarıdır.
  */
-const FORM_RULES: { key: FormKey; re: RegExp }[] = [
-  { key: "production", re: /\b(PRODUCTION|PROD|PRODUKSIYON)\b/ },
-  { key: "formation", re: /\b(FRM|FORMATION|FORMANSYON|FR|BT)\b/ },
-  { key: "group", re: /\b(GRUP|GROUP|GR|KT)\b/ },
-  { key: "duo", re: /\b(DUO|COUPLE|DO|KK)\b/ },
-  { key: "solo", re: /\b(SOLO|SOLIST|SO|S KADIN|S EREK|K SOLO)\b/ }
-]
-
 /**
  * Form tespiti: önce METAM4'ın kategori başlığı (title), sonra yarışma adı.
  * Başlık önce gelir; çünkü "FORMANSYON MINI KIDS" gibi kayıtlarda yarışma
  * adı "S.KADIN" (solo) içerir ve yanlış forma düşürürdü.
+ *
+ * Kural tek kaynaktan (lib/gender.mjs) gelir; METAM4 ayrıştırıcı da aynı
+ * fonksiyonu kullanır.
  */
 export function detectForm(cat: CategoryLike): FormKey | null {
-  for (const src of [norm(cat.title ?? ""), norm(cat.name ?? "")]) {
-    for (const rule of FORM_RULES) {
-      if (rule.re.test(src)) return rule.key
-    }
-  }
-  return null
+  return guessFormCode(cat.title, cat.name) as FormKey | null
 }
 
 /* ------------------------------ Yaş (seviye 4) ------------------------------ */
@@ -120,6 +123,37 @@ export function detectAge(cat: CategoryLike): AgeKey | null {
   return null
 }
 
+/* --------------------------- Cinsiyet (F / M) --------------------------- */
+
+export type GenderKey = "f" | "m" | "ff" | "mm" | "fm"
+
+/**
+ * METAM4 cinsiyet ipuçları:
+ *  Solo / Grup / Formasyon : "KADIN" -> F, "ERKEK" -> M
+ *  Duo                    : "KK" -> F-F, "EK/EE" -> M-M, "K/E" -> F-M
+ * Önce kategori başlığı, sonra yarışma adı.
+ */
+export function detectGender(
+  cat: CategoryLike,
+  form: FormKey | null
+): GenderKey | null {
+  const code = categoryGenderCode(cat.title, cat.name, form)
+  if (!code) return null
+  return code.toLowerCase() as GenderKey
+}
+
+/**
+ * Grup / Formasyon / Production için cinsiyet YALNIZCA kategori başlığından
+ * okunur: yarışma adındaki "S.KADIN / S.ERKEK" kodu solo varyantına aittir,
+ * formasyonun cinsiyetini belirtmez.
+ */
+export function detectGroupGender(cat: CategoryLike): "f" | "m" | null {
+  const code = categoryGenderCode(cat.title, null, "group")
+  if (code === "F") return "f"
+  if (code === "M") return "m"
+  return null
+}
+
 /* -------------------------- Repertuvar (Open / Repertuar) -------------------------- */
 
 /**
@@ -169,28 +203,50 @@ export function placeCategory(cat: CategoryLike): string[] | null {
   const hay = `${title} ${name}`
   const form = detectForm(cat)
   const age = detectAge(cat)
+  const gender = detectGender(cat, form)
+
+  /** Yaş dallarının yolu (form/cinsiyet düğümüne göre). */
+  const ageTail = (node: string): string[] =>
+    age ? AGE_PATH[age].map((s) => `${node}-${s}`) : []
 
   /**
-   * Form yolu + yaş dalları.
-   * Müşteri isteği: Solo ve Duo formları yaş gruplarına ayrılır;
-   * Grup/Formasyon/Production düz kalır.
+   * Form yolu + cinsiyet + yaş dalları.
+   * Müşteri isteği: Solo ve Duo -> cinsiyet -> yaş grupları;
+   * Grup/Formasyon -> düz F/M; Production düz.
+   * Cinsiyeti METAM4'te belli olmayan kategoriler formun kendi dalında kalır.
    */
   const withForm = (base: string[], prefix: string): string[] => {
     if (!form) return base
+    const node = `${prefix}-${form}`
 
-    // Ballet Solo: once "Open" / "Repertuar", sonra yaş grupları
+    // Ballet Solo: once "Open" / "Repertuar", sonra cinsiyet, sonra yaş
     if (prefix === "pa-ballet" && form === "solo") {
       const rep = repertoireOf(cat)
-      if (!rep) return [...base, `${prefix}-solo`]
-      const repNode = `${prefix}-solo-${rep}`
-      const ageTail = age ? AGE_PATH[age].map((s) => `${repNode}-${s}`) : []
-      return [...base, `${prefix}-solo`, repNode, ...ageTail]
+      if (!rep) return [...base, node]
+      const repNode = `${node}-${rep}`
+      if (gender) {
+        const gNode = `${repNode}-${gender}`
+        return [...base, node, repNode, gNode, ...ageTail(gNode)]
+      }
+      return [...base, node, repNode, ...ageTail(repNode)]
     }
 
-    const node = `${prefix}-${form}`
-    if ((form === "solo" || form === "duo") && age) {
-      return [...base, node, ...AGE_PATH[age].map((s) => `${node}-${s}`)]
+    // Solo / Duo: cinsiyet -> yaş grupları
+    if (form === "solo" || form === "duo") {
+      if (gender) {
+        const gNode = `${node}-${gender}`
+        return [...base, node, gNode, ...ageTail(gNode)]
+      }
+      return [...base, node]
     }
+
+    // Grup / Formasyon: düz F/M dalları (cinsiyet yalnızca başlıktan)
+    if (form === "group" || form === "formation") {
+      const g = detectGroupGender(cat)
+      if (g) return [...base, node, `${node}-${g}`]
+      return [...base, node]
+    }
+
     return [...base, node]
   }
 

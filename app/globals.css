@@ -13,6 +13,12 @@ html {
   scroll-behavior: smooth;
 }
 
+/* <details> ok işareti: Chrome/Firefox "list-none" ile gizleniyor,
+   Safari'de ayrıca gizlenir. */
+summary::-webkit-details-marker {
+  display: none;
+}
+
 body {
   background-color: #ffffff;
   color: #14161c;

@@ -30,6 +30,8 @@ export type PanelPerformance = {
   bib_number: number | null
   club_id: string | null
   display_name: string
+  /** Cinsiyet kodu: "F" / "M" / "FF" / "MM" / "FM" (kolon yoksa gelmez) */
+  gender?: string | null
 }
 
 export type PanelResult = {

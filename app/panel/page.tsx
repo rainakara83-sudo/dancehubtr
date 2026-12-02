@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { getSupabaseBrowser, isSupabaseConfigured } from "@/lib/supabase"
+import { GENDER_LABEL, genderLabel, guessFormCode } from "@/lib/gender.mjs"
 import { SiteHeader } from "@/components/SiteHeader"
 import {
   PanelCategory,
@@ -45,6 +46,8 @@ export default function PanelPage() {
   const [scores, setScores] = useState<PanelScore[]>([])
   const [judges, setJudges] = useState<PanelJudge[]>([])
   const [clubs, setClubs] = useState<PanelClub[]>([])
+  /** performances.gender kolonu DB'de var mı (yoksa cinsiyet bölümü gizlenir) */
+  const [hasGender, setHasGender] = useState(false)
 
   const [loading, setLoading] = useState(false)
   const [note, setNote] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
@@ -166,12 +169,12 @@ export default function PanelPage() {
       setLoading(false)
       return
     }
+    const PERF_COLS =
+      "id,event_category_id,real_name,choreography_title,guest_number,is_guest,bib_number,club_id,display_name"
     const [pRes, rRes, sRes, jRes] = await Promise.all([
       sb
         .from("performances")
-        .select(
-          "id,event_category_id,real_name,choreography_title,guest_number,is_guest,bib_number,club_id,display_name"
-        )
+        .select(`${PERF_COLS},gender`)
         .in("event_category_id", ids),
       sb
         .from("public_results")
@@ -186,7 +189,19 @@ export default function PanelPage() {
         .select("id,event_category_id,label,full_name")
         .in("event_category_id", ids)
     ])
-    setPerformances((pRes.data as PanelPerformance[]) ?? [])
+    // gender kolonu henüz eklenmemişse kolonsuz sorguya düş (panel KIRILMAZ)
+    let perfRows = (pRes.data as PanelPerformance[]) ?? []
+    if (pRes.error) {
+      const plain = await sb
+        .from("performances")
+        .select(PERF_COLS)
+        .in("event_category_id", ids)
+      perfRows = (plain.data as PanelPerformance[]) ?? []
+      setHasGender(false)
+    } else {
+      setHasGender(true)
+    }
+    setPerformances(perfRows)
     setResults((rRes.data as PanelResult[]) ?? [])
     setScores((sRes.data as PanelScore[]) ?? [])
     setJudges((jRes.data as PanelJudge[]) ?? [])
@@ -514,6 +529,11 @@ export default function PanelPage() {
                                 {perf.choreography_title || "—"}
                               </span>
                             )}
+                            {genderLabel(perf.gender) && (
+                              <span className="ml-2 rounded-md bg-navy/5 px-2 py-1 text-xs font-bold text-navy/70">
+                                {genderLabel(perf.gender)}
+                              </span>
+                            )}
                           </td>
                           <td className="bg-sun/10 px-4 py-3 font-semibold text-navy">
                             {perf.real_name || (
@@ -584,6 +604,8 @@ export default function PanelPage() {
           scores={scores.filter((s) => s.result_id === results.find((r) => r.performance_id === editing.id)?.id)}
           result={results.find((r) => r.performance_id === editing.id)}
           nextGuest={nextGuestNumber(performances, editing.event_category_id)}
+          hasGender={hasGender}
+          category={categories.find((c) => c.id === editing.event_category_id) ?? null}
           onClose={() => setEditing(null)}
           onSave={save}
         />
@@ -620,6 +642,8 @@ function EditDrawer({
   scores,
   result,
   nextGuest,
+  hasGender,
+  category,
   onClose,
   onSave
 }: {
@@ -629,6 +653,9 @@ function EditDrawer({
   scores: PanelScore[]
   result: PanelResult | undefined
   nextGuest: number
+  /** performances.gender kolonu DB'de var mı */
+  hasGender: boolean
+  category: PanelCategory | null
   onClose: () => void
   onSave: (
     id: string,
@@ -641,6 +668,12 @@ function EditDrawer({
   const [bib, setBib] = useState(perf.bib_number?.toString() ?? "")
   const [clubId, setClubId] = useState(perf.club_id ?? "")
   const [busy, setBusy] = useState(false)
+
+  // Cinsiyet seçenekleri: duo kategorilerde F-F/M-M/F-M, diğerlerinde F/M
+  const isDuo = guessFormCode(category?.title, category?.name) === "duo"
+  const genderOptions = (
+    isDuo ? (["FF", "MM", "FM"] as const) : (["F", "M"] as const)
+  ).map((code) => ({ code, label: GENDER_LABEL[code] }))
 
   const check = checkMarks(result, scores)
 
@@ -693,6 +726,46 @@ function EditDrawer({
               </button>
             </div>
           </section>
+
+          {/* cinsiyet */}
+          {hasGender && (
+            <section className="rounded-xl border border-navy/10 bg-cream/60 p-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-navy">
+                Cinsiyet
+              </h4>
+              <p className="mt-1 text-xs text-muted">
+                Kayıt formunda cinsiyet seçildiğinde buraya otomatik düşer; eksikse
+                elle işaretleyebilirsiniz.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {genderOptions.map((opt) => (
+                  <button
+                    key={opt.code}
+                    disabled={busy}
+                    onClick={() =>
+                      run({ gender: opt.code }, `Cinsiyet ${opt.label} olarak kaydedildi.`)
+                    }
+                    className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                      perf.gender === opt.code
+                        ? "border-orange bg-orange text-white"
+                        : "border-navy/15 text-navy hover:border-orange hover:text-orange"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                {perf.gender && (
+                  <button
+                    disabled={busy}
+                    onClick={() => run({ gender: null }, "Cinsiyet temizlendi.")}
+                    className="rounded-full border border-navy/15 px-3 py-1.5 text-xs font-bold text-navy/45 transition hover:border-orange hover:text-orange"
+                  >
+                    Temizle
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* yayınlanan kimlik */}
           <section className="rounded-xl border border-navy/10 bg-cream/60 p-4">

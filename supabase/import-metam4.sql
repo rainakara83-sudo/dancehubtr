@@ -163,12 +163,14 @@ begin
 
         insert into public.performances (
           event_category_id, club_id, bib_number,
-          real_name, choreography_title, guest_number, is_guest
+          real_name, choreography_title, guest_number, is_guest, gender
         )
         values (
           v_category, v_club, v_bib,
           v_real_name, v_name, case when v_name is null then v_guest_no else null end,
-          (v_name is null)
+          (v_name is null),
+          case when v_perf_json->>'gender' in ('F','M','FF','MM','FM')
+               then v_perf_json->>'gender' else null end
         )
         returning id into v_perf;
 

@@ -1,0 +1,885 @@
+From 96962c07cc6171c9f529541c8f73d13c9b69eed7 Mon Sep 17 00:00:00 2001
+From: Selma Kara <selmakara@users.noreply.github.com>
+Date: Fri, 23 Oct 2026 18:49:10 +0000
+Subject: [PATCH] =?UTF-8?q?feat:=20yeni=20tema=20=E2=80=94=20beyaz=20zemin?=
+ =?UTF-8?q?,=20turuncu/sari/lacivert=20paleti?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Tale of Talents esinli tasarim:
+- Beyaz zemin, turuncu (#F58220) + sari (#FFC845) + lacivert (#0E2A56)
+- Anton display font + Inter body font
+- Vurgu bloklari, sarp diyagonal desenler, kalin basliklar
+- Etkinlik sonucu tablosu onizlemesi (juri bazli puan detayi)
+- Yeni kopya: canli skorboard yerine resmi sonuclar / arsiv / galeri
+- Mobil uyumlu sticky header ve yatay kaydirilabilir tablo
+---
+ app/globals.css    | 114 +++++++++++-
+ app/layout.tsx     |  20 +-
+ app/page.tsx       | 442 +++++++++++++++++++++++++++++++++++++++------
+ content/site.ts    |  39 ++--
+ package-lock.json  |  60 ++++--
+ tailwind.config.js |  39 +++-
+ 6 files changed, 619 insertions(+), 95 deletions(-)
+
+diff --git a/app/globals.css b/app/globals.css
+index ce322c6..b9d2b81 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -2,12 +2,118 @@
+ @tailwind components;
+ @tailwind utilities;
+ 
+-:root { color-scheme: dark; }
++:root {
++  color-scheme: light;
++  --orange: #f58220;
++  --sun: #ffc845;
++  --navy: #0e2a56;
++}
+ 
+-html { scroll-behavior: smooth; }
++html {
++  scroll-behavior: smooth;
++}
+ 
+ body {
+-  background-color: #0B0B0F;
+-  color: #F5F1E8;
++  background-color: #ffffff;
++  color: #14161c;
+   -webkit-font-smoothing: antialiased;
++  text-rendering: optimizeLegibility;
++}
++
++@layer components {
++  /* Tale of Talents tarzı: kelimenin arkasına renkli blok */
++  .highlight {
++    position: relative;
++    display: inline-block;
++    isolation: isolate;
++    padding-inline: 0.14em;
++  }
++  .highlight::before {
++    content: "";
++    position: absolute;
++    z-index: -1;
++    left: -0.01em;
++    right: -0.01em;
++    bottom: 0.17em;
++    height: 0.27em;
++    background: var(--sun);
++    transform: skewX(-5deg);
++  }
++  .highlight-orange::before {
++    background: var(--orange);
++  }
++
++  /* Devasa sıkışık başlık */
++  .display {
++    font-family: var(--font-display), Impact, sans-serif;
++    text-transform: uppercase;
++    letter-spacing: -0.02em;
++    line-height: 1;
++  }
++
++  .shell {
++    @apply mx-auto w-full max-w-shell px-5 sm:px-8;
++  }
++
++  /* Turuncu ana buton */
++  .btn {
++    @apply inline-flex items-center justify-center gap-2 rounded-full font-semibold transition
++           focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy;
++  }
++  .btn-primary {
++    @apply btn bg-orange px-7 py-3.5 text-white shadow-lift hover:bg-orange-dark active:translate-y-px;
++  }
++  .btn-navy {
++    @apply btn bg-navy px-7 py-3.5 text-white hover:bg-navy-deep active:translate-y-px;
++  }
++  .btn-ghost {
++    @apply btn border-2 border-navy px-7 py-3.5 text-navy hover:bg-navy hover:text-white;
++  }
++  .btn-sun {
++    @apply btn bg-sun px-7 py-3.5 text-navy hover:bg-sun-dark active:translate-y-px;
++  }
++
++  .card {
++    @apply rounded-xl2 border border-navy/10 bg-white p-6 shadow-card transition duration-300;
++  }
++
++  /* Saçaklı turuncu blok (Tale of Talents köşe kesimi) */
++  .notch {
++    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 3rem), 0 100%);
++  }
++  .notch-top {
++    clip-path: polygon(0 3rem, 100% 0, 100% 100%, 0 100%);
++  }
++}
++
++@layer utilities {
++  .text-balance {
++    text-wrap: balance;
++  }
++  .text-pretty {
++    text-wrap: pretty;
++  }
++  .stripe-orange {
++    background-image: repeating-linear-gradient(
++      -45deg,
++      rgba(255, 255, 255, 0.14) 0px,
++      rgba(255, 255, 255, 0.14) 12px,
++      transparent 12px,
++      transparent 28px
++    );
++  }
++  .grid-lines {
++    background-image:
++      linear-gradient(rgba(14, 42, 86, 0.06) 1px, transparent 1px),
++      linear-gradient(90deg, rgba(14, 42, 86, 0.06) 1px, transparent 1px);
++    background-size: 56px 56px;
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  html { scroll-behavior: auto; }
++  *, *::before, *::after {
++    animation-duration: 0.01ms !important;
++    transition-duration: 0.01ms !important;
++  }
+ }
+diff --git a/app/layout.tsx b/app/layout.tsx
+index dc6ebbf..293441f 100644
+--- a/app/layout.tsx
++++ b/app/layout.tsx
+@@ -1,10 +1,24 @@
+ import type { Metadata } from "next"
++import { Anton, Inter } from "next/font/google"
+ import "./globals.css"
+ 
++const display = Anton({
++  subsets: ["latin"],
++  weight: "400",
++  variable: "--font-display",
++  display: "swap"
++})
++
++const sans = Inter({
++  subsets: ["latin"],
++  variable: "--font-sans",
++  display: "swap"
++})
++
+ export const metadata: Metadata = {
+   title: "DanceHubTr — Türkiye'nin dans sahnesi tek adreste",
+   description:
+-    "Dans yarışmaları için takvim, bilet, canlı skorboard ve kulüp paneli. Çok yakında.",
++    "IS Group'ın dans yarışmaları için tek adres: yarışma takvimi, resmî sonuçlar, jüri detayı ve fotoğraf–video galerisi.",
+   openGraph: {
+     title: "DanceHubTr",
+     description: "Türkiye'nin dans sahnesi tek adreste. Çok yakında.",
+@@ -15,8 +29,8 @@ export const metadata: Metadata = {
+ 
+ export default function RootLayout({ children }: { children: React.ReactNode }) {
+   return (
+-    <html lang="tr">
+-      <body className="bg-ink font-sans text-bone antialiased">{children}</body>
++    <html lang="tr" className={`${display.variable} ${sans.variable}`}>
++      <body className="font-sans antialiased">{children}</body>
+     </html>
+   )
+ }
+diff --git a/app/page.tsx b/app/page.tsx
+index 28f2ac9..0058a83 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -1,80 +1,414 @@
+ import { site } from "../content/site"
+ 
++const NAV = [
++  { label: "Yarışmalar", href: "#yarismalar" },
++  { label: "Sonuçlar", href: "#sonuclar" },
++  { label: "Galeri", href: "#galeri" },
++  { label: "Hakkımızda", href: "#hakkimizda" }
++]
++
++const STATS = [
++  { value: "40+", label: "Yarışma" },
++  { value: "184", label: "Performans" },
++  { value: "5", label: "Disiplin" },
++  { value: "110", label: "Jüri" }
++]
++
++// Demo sonuç tablosu — gerçek METAM4 çıktısından türetildi
++const SAMPLE_RESULTS = [
++  { place: 1, name: "Gece", club: "IS Group", marks: [3, 1, 1], sum: 5 },
++  { place: 2, name: "Guest 4", club: "Ferdi", marks: [1, 2, 2], sum: 5 },
++  { place: 3, name: "Kayıp Balık Nemo", club: "Kolezyum", marks: [2, 3, 3], sum: 8 }
++]
++
++function Logo() {
++  return (
++    <span className="inline-flex items-center gap-2.5">
++      <span className="grid h-9 w-9 place-items-center rounded-lg bg-orange">
++        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true">
++          <path
++            d="M4 19c3.5 0 5-2.2 5.5-5.2.3-1.9-.6-3.4-.6-5C8.9 6.4 10.6 4.6 13 4.6c2.9 0 5 2.2 5 5 0 4.3-3.3 7.2-7.4 7.2-2.5 0-4.6-1-6.6-1"
++            stroke="white"
++            strokeWidth="2.4"
++            strokeLinecap="round"
++          />
++        </svg>
++      </span>
++      <span className="display text-2xl tracking-tight text-navy">
++        dancehub<span className="text-orange">.</span>
++      </span>
++    </span>
++  )
++}
++
+ export default function Home() {
+   return (
+-    <main className="min-h-screen bg-ink text-bone">
+-      <section className="relative overflow-hidden">
+-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,rgba(212,162,76,0.18),transparent)]" />
+-        <div className="relative mx-auto flex min-h-[85vh] max-w-5xl flex-col items-center justify-center px-6 py-24 text-center">
+-          <span className="mb-6 inline-block rounded-full border border-gold/40 px-4 py-1 text-xs uppercase tracking-[0.25em] text-gold">
+-            Çok yakında
+-          </span>
+-          <h1 className="font-display text-5xl font-bold leading-tight sm:text-7xl">
+-            Türkiye&apos;nin dans sahnesi
+-            <span className="block text-gold">tek adreste</span>
+-          </h1>
+-          <p className="mt-6 max-w-2xl text-lg text-bone/70">{site.tagline}</p>
+-          <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+-            <a
+-              href={site.cta.primary.href}
+-              className="rounded-full bg-gold px-8 py-3 font-semibold text-ink transition hover:bg-bone"
+-            >
+-              {site.cta.primary.label}
+-            </a>
+-            <a
+-              href={site.cta.secondary.href}
+-              className="rounded-full border border-bone/30 px-8 py-3 font-semibold transition hover:border-gold hover:text-gold"
+-            >
++    <main className="bg-paper text-ink">
++      {/* ---------------- HEADER ---------------- */}
++      <header className="sticky top-0 z-50 border-b border-navy/10 bg-white/90 backdrop-blur-md">
++        <div className="shell flex h-16 items-center justify-between gap-6">
++          <a href="#" aria-label="DanceHubTr ana sayfa">
++            <Logo />
++          </a>
++
++          <nav className="hidden items-center gap-8 md:flex">
++            {NAV.map((n) => (
++              <a
++                key={n.href}
++                href={n.href}
++                className="text-sm font-semibold text-navy/70 transition hover:text-orange"
++              >
++                {n.label}
++              </a>
++            ))}
++          </nav>
++
++          <div className="flex items-center gap-3">
++            <a href={site.cta.secondary.href} className="btn-ghost hidden !px-5 !py-2.5 text-sm sm:inline-flex">
+               {site.cta.secondary.label}
+             </a>
++            <a href={site.cta.primary.href} className="btn-primary !px-5 !py-2.5 text-sm">
++              {site.cta.primary.label}
++            </a>
++          </div>
++        </div>
++      </header>
++
++      {/* ---------------- HERO ---------------- */}
++      <section className="relative overflow-hidden">
++        <div className="pointer-events-none absolute inset-0 grid-lines opacity-70" />
++        <div className="pointer-events-none absolute -right-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-sun/30 blur-3xl" />
++        <div className="pointer-events-none absolute -left-32 top-1/3 h-96 w-96 rounded-full bg-orange/20 blur-3xl" />
++
++        <div className="shell relative py-20 sm:py-28">
++          <div className="grid items-center gap-14 lg:grid-cols-[1.15fr_0.85fr]">
++            <div>
++              <span className="inline-flex items-center gap-2 rounded-full bg-sun/30 px-4 py-1.5 text-xs font-bold uppercase tracking-[0.2em] text-navy">
++                <span className="h-2 w-2 animate-pulse rounded-full bg-orange" />
++                Çok yakında
++              </span>
++
++              <h1 className="display mt-7 text-[clamp(3rem,10vw,7.5rem)] text-navy">
++                Türkiye&apos;nin
++                <br />
++                <span className="highlight">dans sahnesi</span>
++                <br />
++                tek adreste
++              </h1>
++
++              <p className="mt-8 max-w-xl text-lg leading-relaxed text-muted text-pretty">
++                {site.tagline}
++              </p>
++
++              <div className="mt-10 flex flex-col gap-3 sm:flex-row">
++                <a href={site.cta.primary.href} className="btn-primary">
++                  {site.cta.primary.label}
++                  <span aria-hidden="true">→</span>
++                </a>
++                <a href={site.cta.secondary.href} className="btn-navy">
++                  {site.cta.secondary.label}
++                </a>
++              </div>
++            </div>
++
++            {/* Görsel yerine grafik blok */}
++            <div className="relative mx-auto w-full max-w-md lg:max-w-none">
++              <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl3 bg-navy shadow-card">
++                <div className="absolute inset-0 stripe-orange" />
++                <div className="absolute inset-x-0 top-0 h-1/2 bg-orange" />
++                <div className="absolute left-1/2 top-1/2 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full border-[18px] border-sun/90" />
++                <div className="absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
++                <div className="absolute bottom-0 inset-x-0 bg-navy/95 p-6">
++                  <p className="display text-2xl text-white">
++                    sahne
++                    <span className="text-sun">.</span>
++                  </p>
++                  <p className="mt-1 text-xs font-semibold uppercase tracking-[0.22em] text-white/60">
++                    IS Group presents
++                  </p>
++                </div>
++              </div>
++              <div className="absolute -bottom-7 -right-5 hidden rounded-xl2 bg-sun px-6 py-4 shadow-card sm:block">
++                <p className="display text-3xl text-navy">2026</p>
++                <p className="text-xs font-bold uppercase tracking-[0.18em] text-navy/60">sezon</p>
++              </div>
++            </div>
++          </div>
++        </div>
++
++        {/* İstatistik şeridi */}
++        <div className="relative border-y border-navy/10 bg-navy">
++          <div className="shell grid grid-cols-2 divide-navy/20 lg:grid-cols-4 lg:divide-x">
++            {STATS.map((s) => (
++              <div key={s.label} className="px-4 py-8 text-center">
++                <p className="display text-4xl text-sun sm:text-5xl">{s.value}</p>
++                <p className="mt-1 text-xs font-bold uppercase tracking-[0.2em] text-white/55">{s.label}</p>
++              </div>
++            ))}
++          </div>
++        </div>
++      </section>
++
++      {/* ---------------- TURUNCU BLOK ---------------- */}
++      <section className="relative overflow-hidden bg-orange">
++        <div className="absolute inset-0 stripe-orange opacity-60" />
++        <div className="shell relative py-20">
++          <div className="flex flex-col gap-10 lg:flex-row lg:items-center lg:justify-between">
++            <div className="max-w-2xl">
++              <p className="text-xs font-bold uppercase tracking-[0.25em] text-white/70">
++                IS Group
++              </p>
++              <h2 className="display mt-4 text-[clamp(2.5rem,7vw,5rem)] text-white">
++                Sahne hazır.
++                <br />
++                <span className="text-sun">Sen gelsene.</span>
++              </h2>
++            </div>
++            <div className="grid gap-4 sm:grid-cols-2 lg:w-[26rem]">
++              {site.pillars.map((p) => (
++                <div key={p.title} className="rounded-xl2 bg-white p-5 shadow-card">
++                  <p className="display text-lg text-navy">{p.title}</p>
++                  <p className="mt-1.5 text-sm leading-relaxed text-muted">{p.body}</p>
++                </div>
++              ))}
++            </div>
++          </div>
++        </div>
++      </section>
++
++      {/* ---------------- ÖZELLİKLER ---------------- */}
++      <section id="ozellikler" className="bg-cream py-24">
++        <div className="shell">
++          <div className="max-w-2xl">
++            <p className="text-xs font-bold uppercase tracking-[0.25em] text-orange">Platform</p>
++            <h2 className="display mt-3 text-[clamp(2.25rem,6vw,4rem)] text-navy">
++              Ne yapacağız
++            </h2>
++          </div>
++
++          <div className="mt-14 grid gap-6 md:grid-cols-3">
++            {site.features.map((f, i) => {
++              const accents = ["bg-orange", "bg-sun", "bg-navy"]
++              return (
++                <article key={f.title} className="card group hover:-translate-y-1.5">
++                  <div className={`h-1.5 w-14 rounded-full ${accents[i % 3]}`} />
++                  <h3 className="display mt-6 text-2xl text-navy">{f.title}</h3>
++                  <p className="mt-3 text-sm leading-relaxed text-muted">{f.body}</p>
++                </article>
++              )
++            })}
+           </div>
+         </div>
+       </section>
+ 
+-      <section id="ozellikler" className="mx-auto max-w-6xl px-6 py-24">
+-        <h2 className="font-display text-3xl font-bold sm:text-4xl">Neler yapacağız</h2>
+-        <div className="mt-12 grid gap-6 sm:grid-cols-3">
+-          {site.features.map((f) => (
+-            <div
+-              key={f.title}
+-              className="rounded-2xl border border-bone/10 bg-bone/[0.03] p-6 transition hover:border-gold/40"
+-            >
+-              <h3 className="font-display text-xl font-semibold text-gold">{f.title}</h3>
+-              <p className="mt-3 text-sm leading-relaxed text-bone/70">{f.body}</p>
++      {/* ---------------- SONUÇ TABLOSU ---------------- */}
++      <section id="sonuclar" className="bg-white py-24">
++        <div className="shell">
++          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
++            <div className="max-w-2xl">
++              <p className="text-xs font-bold uppercase tracking-[0.25em] text-orange">Sonuçlar</p>
++              <h2 className="display mt-3 text-[clamp(2.25rem,6vw,4rem)] text-navy">
++                Her jüri puanı
++                <br />
++                <span className="highlight highlight-orange">açıkça</span> görünür
++              </h2>
++              <p className="mt-6 text-lg leading-relaxed text-muted text-pretty">
++                Masa hakemi yarışma bitiminde sonuçları yükler. Seyirci sırayı, toplamı ve
++                hangi jüri kaç verdiğini tek ekranda görür. Dansçıların kimliği gizli kalır —
++                sahnede <strong className="text-navy">koreografi adı</strong> ya da{" "}
++                <strong className="text-navy">Guest N</strong> olarak anılır.
++              </p>
++            </div>
++            <a href="#yarismalar" className="btn-ghost shrink-0">
++              Tüm sonuçlar
++            </a>
++          </div>
++
++          {/* Tablo */}
++          <div className="mt-14 overflow-hidden rounded-xl3 border border-navy/10 bg-white shadow-card">
++            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-navy/10 bg-navy px-6 py-5">
++              <div>
++                <p className="display text-xl text-white">IS Group Kış Ligi · Final</p>
++                <p className="mt-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-white/50">
++                  Show Dance · Solo Kadın · Junior
++                </p>
++              </div>
++              <span className="rounded-full bg-sun px-4 py-1.5 text-xs font-bold uppercase tracking-[0.15em] text-navy">
++                Yayında
++              </span>
++            </div>
++
++            <div className="overflow-x-auto">
++              <table className="w-full min-w-[42rem] border-collapse text-left">
++                <thead>
++                  <tr className="border-b border-navy/10 bg-cream">
++                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
++                      Sıra
++                    </th>
++                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
++                      Performans
++                    </th>
++                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
++                      Kulüp
++                    </th>
++                    {["A", "B", "C"].map((j) => (
++                      <th
++                        key={j}
++                        className="px-4 py-4 text-center text-xs font-bold uppercase tracking-[0.16em] text-navy/60"
++                      >
++                        {j}
++                      </th>
++                    ))}
++                    <th className="px-6 py-4 text-right text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
++                      Toplam
++                    </th>
++                  </tr>
++                </thead>
++                <tbody>
++                  {SAMPLE_RESULTS.map((r) => (
++                    <tr key={r.place} className="border-b border-navy/5 last:border-0 hover:bg-cream/60">
++                      <td className="px-6 py-5">
++                        <span
++                          className={`display grid h-10 w-10 place-items-center rounded-lg text-lg ${
++                            r.place === 1
++                              ? "bg-sun text-navy"
++                              : r.place === 2
++                                ? "bg-navy/10 text-navy"
++                                : "bg-orange/20 text-orange-dark"
++                          }`}
++                        >
++                          {r.place}
++                        </span>
++                      </td>
++                      <td className="px-6 py-5">
++                        <p className="display text-lg text-navy">{r.name}</p>
++                      </td>
++                      <td className="px-6 py-5 text-sm font-semibold text-navy/60">{r.club}</td>
++                      {r.marks.map((m, i) => (
++                        <td key={i} className="px-4 py-5 text-center">
++                          <span
++                            className={`inline-grid h-9 w-9 place-items-center rounded-lg text-sm font-bold ${
++                              m === 1 ? "bg-orange text-white" : "bg-navy/10 text-navy/70"
++                            }`}
++                          >
++                            {m}
++                          </span>
++                        </td>
++                      ))}
++                      <td className="px-6 py-5 text-right">
++                        <span className="display text-2xl text-navy">{r.sum}</span>
++                      </td>
++                    </tr>
++                  ))}
++                </tbody>
++              </table>
+             </div>
+-          ))}
++
++            <div className="border-t border-navy/10 bg-cream px-6 py-4 text-xs text-muted">
++              Jüri: GIZEM CEBI TOHMA (A) · SELCAN CARKER (B) · OLESIA DENIZ (C) — Başkan: AHMET FEVZI KAZAN
++            </div>
++          </div>
+         </div>
+       </section>
+ 
+-      <section className="border-y border-bone/10 bg-bone/[0.02]">
+-        <div className="mx-auto max-w-6xl px-6 py-24">
+-          <h2 className="font-display text-3xl font-bold sm:text-4xl">Kimler için</h2>
+-          <div className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
++      {/* ---------------- KİMLER İÇİN ---------------- */}
++      <section id="hakkimizda" className="relative overflow-hidden bg-navy py-24">
++        <div className="absolute inset-0 grid-lines opacity-[0.12]" />
++        <div className="pointer-events-none absolute -left-24 bottom-0 h-96 w-96 rounded-full bg-orange/25 blur-3xl" />
++        <div className="shell relative">
++          <div className="max-w-2xl">
++            <p className="text-xs font-bold uppercase tracking-[0.25em] text-sun">Kimler için</p>
++            <h2 className="display mt-3 text-[clamp(2.25rem,6vw,4rem)] text-white">
++              Herkes için
++              <br />
++              <span className="text-sun">bir yer.</span>
++            </h2>
++          </div>
++
++          <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+             {site.who.map((w) => (
+-              <div key={w.role}>
+-                <div className="font-display text-lg font-semibold text-crimson">{w.role}</div>
+-                <p className="mt-2 text-sm leading-relaxed text-bone/70">{w.desc}</p>
++              <div
++                key={w.role}
++                className="rounded-xl2 border border-white/10 bg-white/[0.04] p-6 transition hover:border-sun/40 hover:bg-white/[0.07]"
++              >
++                <p className="display text-xl text-sun">{w.role}</p>
++                <p className="mt-3 text-sm leading-relaxed text-white/60">{w.desc}</p>
+               </div>
+             ))}
+           </div>
+         </div>
+       </section>
+ 
+-      <section className="mx-auto max-w-3xl px-6 py-24 text-center">
+-        <h2 className="font-display text-3xl font-bold sm:text-4xl">Erişim açılınca haber vereceğiz</h2>
+-        <p className="mx-auto mt-4 max-w-xl text-bone/70">
+-          Şimdilik kayıt formu kapalı. Açılıştan haberdar olmak istersen bize yaz.
+-        </p>
+-        <a
+-          href={`mailto:${site.contact}?subject=DanceHubTr — erişim açılışı`}
+-          className="mt-8 inline-block rounded-full border border-gold px-8 py-3 font-semibold text-gold transition hover:bg-gold hover:text-ink"
+-        >
+-          {site.contact}
+-        </a>
++      {/* ---------------- GALERİ ---------------- */}
++      <section id="galeri" className="bg-cream py-24">
++        <div className="shell">
++          <div className="max-w-2xl">
++            <p className="text-xs font-bold uppercase tracking-[0.25em] text-orange">Galeri</p>
++            <h2 className="display mt-3 text-[clamp(2.25rem,6vw,4rem)] text-navy">
++              Sahnenin
++              <br />
++              <span className="highlight">kareleri</span>
++            </h2>
++            <p className="mt-6 text-lg leading-relaxed text-muted text-pretty">
++              Fotoğraf ve video, performansa bağlı olarak yüklenir. Dansçının kimliği gizli
++              kalır; galeri koreografi üzerinden kurulur.
++            </p>
++          </div>
++
++          <div className="mt-14 grid grid-cols-2 gap-4 sm:grid-cols-4">
++            {[
++              { h: "h-56", bg: "bg-navy", label: "Final" },
++              { h: "h-40", bg: "bg-orange", label: "Show" },
++              { h: "h-48", bg: "bg-sun", label: "Rehber" },
++              { h: "h-64", bg: "bg-navy-deep", label: "Gece" }
++            ].map((c, i) => (
++              <div
++                key={i}
++                className={`group relative overflow-hidden rounded-xl2 ${c.h} ${c.bg} shadow-card`}
++              >
++                <div className="absolute inset-0 stripe-orange opacity-0 transition group-hover:opacity-100" />
++                <div className="absolute inset-0 grid place-items-center">
++                  <span className="display text-2xl text-white/90">{c.label}</span>
++                </div>
++              </div>
++            ))}
++          </div>
++        </div>
++      </section>
++
++      {/* ---------------- CTA ---------------- */}
++      <section className="bg-sun py-20">
++        <div className="shell flex flex-col items-center text-center">
++          <h2 className="display max-w-3xl text-[clamp(2.25rem,7vw,4.5rem)] text-navy">
++            Açılış haberini
++            <br />
++            kaçırma
++          </h2>
++          <p className="mt-5 max-w-xl text-lg text-navy/70">
++            Erişim açılınca haber vereceğiz. Şimdilik kayıt formu kapalı — bize yaz.
++          </p>
++          <a
++            href={`mailto:${site.contact}?subject=DanceHubTr — erişim açılışı`}
++            className="btn-navy mt-9"
++          >
++            {site.contact}
++          </a>
++        </div>
+       </section>
+ 
+-      <footer className="border-t border-bone/10 py-10 text-center text-sm text-bone/40">
+-        © 2026 DanceHubTr · Türkiye
++      {/* ---------------- FOOTER ---------------- */}
++      <footer className="bg-navy-deep py-14">
++        <div className="shell flex flex-col items-center justify-between gap-8 sm:flex-row">
++          <Logo />
++          <div className="flex flex-wrap justify-center gap-x-8 gap-y-2 text-sm font-semibold text-white/50">
++            {NAV.map((n) => (
++              <a key={n.href} href={n.href} className="transition hover:text-sun">
++                {n.label}
++              </a>
++            ))}
++          </div>
++          <p className="text-sm text-white/35">© 2026 IS Group · Türkiye</p>
++        </div>
+       </footer>
+     </main>
+   )
+diff --git a/content/site.ts b/content/site.ts
+index 555119c..bb34211 100644
+--- a/content/site.ts
++++ b/content/site.ts
+@@ -1,30 +1,45 @@
+ export const site = {
+   name: "DanceHubTr",
+   tagline:
+-    "Yarışma takvimi, bilet, canlı skorboard ve kulüp paneli. Aileler, kulüpler, sporcular ve jüriler için tek adres.",
++    "IS Group'ın dans yarışmaları için tek adres: yarışma takvimi, resmî sonuçlar, jüri detayı ve fotoğraf–video galerisi.",
+   cta: {
+-    primary: { label: "Bize yazın", href: "mailto:iletisim@dancehubtr.com" },
+-    secondary: { label: "Neler yapacağız?", href: "#ozellikler" }
++    primary: { label: "Sonuç yükle", href: "#sonuclar" },
++    secondary: { label: "Yarışmalar", href: "#yarismalar" }
+   },
++
++  // Turuncu blok içindeki iki sütun
++  pillars: [
++    {
++      title: "Takvim",
++      body: "Tüm yarışmalar tek listede. Tarih, şehir ve disiplinle filtrele."
++    },
++    {
++      title: "Arşiv",
++      body: "Bütün sezonların sonuçları tek yerde, kalıcı olarak erişilebilir."
++    }
++  ],
++
+   features: [
+     {
+       title: "Yarışma takvimi",
+-      body: "Türkiye'deki dans yarışmaları tek takvimde. Şehir, branş ve tarihe göre filtrele."
++      body: "IS Group'ın düzenlediği tüm yarışmalar; tarih, şehir ve disiplin bazında filtrelenebilir liste."
+     },
+     {
+-      title: "Canlı skorboard",
+-      body: "Jüri puanları girer, sonuçlar anında güncellenir. Veliler çocuklarını canlı izler."
++      title: "Resmî sonuçlar",
++      body: "Masa hakemi yarışma sonrası sonuçları yükler. Sıra, toplam ve jüri bazında puan detayı yayınlanır."
+     },
+     {
+-      title: "Bilet ve kayıt",
+-      body: "QR kodlu biletler, kulüp üzerinden yarışmacı kaydı, veli davet sistemi."
++      title: "Foto & video galeri",
++      body: "Performanslara bağlı görseller ve videolar. Dansçı kimliği gizli kalır, galeri koreografi üzerinden kurulur."
+     }
+   ],
++
+   who: [
+-    { role: "Aileler", desc: "Çocuğunuzun sırasını ve puanını canlı takip edin." },
+-    { role: "Kulüpler", desc: "Sporcu, veli ve ödeme takibi tek panelde." },
+-    { role: "Sporcular", desc: "Yarışma geçmişiniz, madalyalarınız, galeriniz." },
+-    { role: "Jüriler", desc: "Tablet'ten puanlama, anında sonuç." }
++    { role: "Seyirci", desc: "Sonuçları, jüri puanlarını ve galeriyi takip et." },
++    { role: "Kulüpler", desc: "Kendi etkinliğini yönet, sonuçlarını yükle." },
++    { role: "Masa Hakemi", desc: "Yarışma bitiminde sonuç dosyasını tek tıkla yükle." },
++    { role: "Jüri", desc: "Puanlar kayıt altında, şeffaf ve doğrulanabilir." }
+   ],
++
+   contact: "iletisim@dancehubtr.com"
+ }
+diff --git a/package-lock.json b/package-lock.json
+index 4728c39..3876f2b 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -2037,6 +2037,19 @@
+         "node": ">= 8"
+       }
+     },
++    "node_modules/anymatch/node_modules/picomatch": {
++      "version": "2.3.2",
++      "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-2.3.2.tgz",
++      "integrity": "sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=8.6"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/jonschlinkert"
++      }
++    },
+     "node_modules/arg": {
+       "version": "5.0.2",
+       "resolved": "https://registry.npmjs.org/arg/-/arg-5.0.2.tgz",
+@@ -5080,6 +5093,19 @@
+         "node": ">=8.6"
+       }
+     },
++    "node_modules/micromatch/node_modules/picomatch": {
++      "version": "2.3.2",
++      "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-2.3.2.tgz",
++      "integrity": "sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=8.6"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/jonschlinkert"
++      }
++    },
+     "node_modules/minimatch": {
+       "version": "3.1.5",
+       "resolved": "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz",
+@@ -5561,13 +5587,13 @@
+       "license": "ISC"
+     },
+     "node_modules/picomatch": {
+-      "version": "2.3.2",
+-      "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-2.3.2.tgz",
+-      "integrity": "sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA==",
++      "version": "4.0.7",
++      "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
++      "integrity": "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==",
+       "dev": true,
+       "license": "MIT",
+       "engines": {
+-        "node": ">=8.6"
++        "node": ">=12"
+       },
+       "funding": {
+         "url": "https://github.com/sponsors/jonschlinkert"
+@@ -5883,6 +5909,19 @@
+         "node": ">=8.10.0"
+       }
+     },
++    "node_modules/readdirp/node_modules/picomatch": {
++      "version": "2.3.2",
++      "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-2.3.2.tgz",
++      "integrity": "sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=8.6"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/jonschlinkert"
++      }
++    },
+     "node_modules/reflect.getprototypeof": {
+       "version": "1.0.10",
+       "resolved": "https://registry.npmjs.org/reflect.getprototypeof/-/reflect.getprototypeof-1.0.10.tgz",
+@@ -6681,19 +6720,6 @@
+         "url": "https://github.com/sponsors/SuperchupuDev"
+       }
+     },
+-    "node_modules/tinyglobby/node_modules/picomatch": {
+-      "version": "4.0.7",
+-      "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+-      "integrity": "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==",
+-      "dev": true,
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">=12"
+-      },
+-      "funding": {
+-        "url": "https://github.com/sponsors/jonschlinkert"
+-      }
+-    },
+     "node_modules/to-regex-range": {
+       "version": "5.0.1",
+       "resolved": "https://registry.npmjs.org/to-regex-range/-/to-regex-range-5.0.1.tgz",
+diff --git a/tailwind.config.js b/tailwind.config.js
+index 9322c2b..7bf7f1a 100644
+--- a/tailwind.config.js
++++ b/tailwind.config.js
+@@ -3,13 +3,42 @@ module.exports = {
+   theme: {
+     extend: {
+       colors: {
+-        ink: "#0B0B0F",
+-        gold: "#D4A24C",
+-        crimson: "#8C1B2E",
+-        bone: "#F5F1E8"
++        // Ana tema — beyaz zemin, turuncu/sarı/lacivert
++        paper: "#FFFFFF",
++        cream: "#FFF7EA",
++        orange: {
++          DEFAULT: "#F58220",
++          dark: "#DC6D12",
++          light: "#FF9E4D",
++        },
++        sun: {
++          DEFAULT: "#FFC845",
++          dark: "#F2B01E",
++          light: "#FFDD8A",
++        },
++        navy: {
++          DEFAULT: "#0E2A56",
++          deep: "#081C3C",
++          soft: "#1C4390",
++        },
++        ink: "#14161C",
++        muted: "#5A6172"
+       },
+       fontFamily: {
+-        display: ['"Trebuchet MS"', 'Helvetica', 'Arial', 'sans-serif']
++        display: ['var(--font-display)', 'Impact', 'Haettenschweiler', 'sans-serif'],
++        sans: ['var(--font-sans)', 'system-ui', '-apple-system', 'sans-serif']
++      },
++      boxShadow: {
++        card: "0 1px 2px rgba(14,42,86,0.04), 0 12px 32px -12px rgba(14,42,86,0.18)",
++        lift: "0 24px 60px -24px rgba(245,130,32,0.45)",
++        block: "10px 10px 0 0 #0E2A56"
++      },
++      borderRadius: {
++        xl2: "1.25rem",
++        xl3: "1.75rem"
++      },
++      maxWidth: {
++        shell: "78rem"
+       }
+     }
+   },
+-- 
+2.39.5
+

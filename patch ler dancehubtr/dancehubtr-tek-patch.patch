@@ -1,0 +1,1429 @@
+From b55d706274794310fb44064a84760e9f533417b6 Mon Sep 17 00:00:00 2001
+From: Selma Kara <selmakara@users.noreply.github.com>
+Date: Sat, 24 Oct 2026 08:09:12 +0000
+Subject: [PATCH] =?UTF-8?q?fix:=20Supabase=20semasi=20=E2=80=94=20gercek?=
+ =?UTF-8?q?=20postgres=20testi=20ile=2010=20hata=20duzeltildi?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Yerel PostgreSQL 15 kurulup Supabase mock'uyla gercek METAM4 verisiyle
+uctan uca test edildi. Su anki sema Supabase'de calistirilacakti, HATA veriyordu:
+
+1. current_role() fonksiyonu profiles tablosu olusmadan once tanimlaniyordu
+   -> fonksiyonlar tablo bolumunden sonraya tasindi
+2. waitlist politikasi is_staff()'den once geliyordu -> politikalar RLS bolumune
+3. create extension if not exists kaybolmus/yanlis yere dustu -> en uste alindi
+4. jsonb_each(text) -> iki seviyeli disiplin dongusu (v_discipline_obj)
+5. WITH ORDINALITY alias hatasi -> x(judge_json, idx)
+6. jsonb ->> '0' (text) dizide NULL donuyor -> ->> 0 (integer) duzeltildi
+   (bu yuzden 543 juri puani hic yazilmiyordu!)
+7. judges tablosu etkinlige bagliydi -> kategorIye baglandi
+   (farkli kategorilerde farkli juri panelleri var, A/B/C cakisiyordu)
+8. waitlist tablosunda GRANT yoktu -> form 'permission denied' veriyordu
+9. public_judge_scores view'ina display_name eklendi
+10. /yukle onizlemesine 'kamuya acik olacak isimler' tablosu eklendi
+
+Test sonucu: 43 kategori · 184 performans · 184 sonuc · 150 juri · 543 juri puani · 20 kulup
+anon view'dan 184 performans goruyor, real_name kolonu view'da YOK
+---
+ app/yukle/page.tsx         |  60 +++
+ supabase/import-metam4.sql | 251 +++++++++++
+ supabase/schema.sql        | 845 +++++++++++++++++++++++++++++++++++++
+ 3 files changed, 1156 insertions(+)
+ create mode 100644 supabase/import-metam4.sql
+ create mode 100644 supabase/schema.sql
+
+diff --git a/app/yukle/page.tsx b/app/yukle/page.tsx
+index a700e95..144659a 100644
+--- a/app/yukle/page.tsx
++++ b/app/yukle/page.tsx
+@@ -227,6 +227,66 @@ export default function YuklePage() {
+               ))}
+             </ul>
+ 
++            {/* KAMUYA AÇIK OLACAK İSİMLER — yayınlamadan önce kontrol et */}
++            {(() => {
++              const rows: any[] = []
++              for (const disc of Object.values(preview.payload?.disciplines ?? {}) as any) {
++                for (const node of Object.values(disc ?? {}) as any[]) {
++                  for (const p of node?.performances ?? []) {
++                    rows.push({ name: p.name, club: p.club, marks: p.marks, place: p.place })
++                  }
++                }
++              }
++              if (!rows.length) return null
++              return (
++                <div className="mt-8 rounded-xl2 border-2 border-orange/40 bg-orange/[0.05] p-5">
++                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange">
++                    Kamuya açık olacak isimler
++                  </p>
++                  <p className="mt-2 text-sm leading-relaxed text-navy/70">
++                    Aşağıdaki isimler site üzerinde <strong>koreografi adı</strong> olarak görünecek.
++                    Gerçek dansçı adı saklanır, ancak burada bir isim yanlışlıkla yazıldıysa{" "}
++                    <strong>fark et</strong> — yayınlamadan önce düzelt.
++                  </p>
++                  <div className="mt-4 max-h-64 overflow-y-auto rounded-xl2 bg-white">
++                    <table className="w-full text-left text-sm">
++                      <thead className="sticky top-0 bg-cream">
++                        <tr>
++                          <th className="px-4 py-2.5 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-navy/55">
++                            Görünecek ad
++                          </th>
++                          <th className="px-4 py-2.5 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-navy/55">
++                            Kulüp
++                          </th>
++                          <th className="px-4 py-2.5 text-right text-[0.65rem] font-bold uppercase tracking-[0.15em] text-navy/55">
++                            Puanlar
++                          </th>
++                        </tr>
++                      </thead>
++                      <tbody>
++                        {rows.slice(0, 60).map((r, i) => (
++                          <tr key={i} className="border-t border-navy/5">
++                            <td className="px-4 py-2 font-semibold text-navy">
++                              {r.name || <span className="text-orange">Guest</span>}
++                            </td>
++                            <td className="px-4 py-2 text-navy/55">{r.club || "—"}</td>
++                            <td className="px-4 py-2 text-right font-mono text-xs text-navy/55">
++                              {r.marks || "—"}
++                            </td>
++                          </tr>
++                        ))}
++                      </tbody>
++                    </table>
++                  </div>
++                  {rows.length > 60 && (
++                    <p className="mt-2 text-xs text-navy/50">
++                      … ve {rows.length - 60} performans daha
++                    </p>
++                  )}
++                </div>
++              )
++            })()}
++
+             {published ? (
+               <div className="mt-6 rounded-xl2 border border-navy/15 bg-navy px-5 py-4 text-center">
+                 <p className="display text-lg text-sun">Yayınlandı</p>
+diff --git a/supabase/import-metam4.sql b/supabase/import-metam4.sql
+new file mode 100644
+index 0000000..3fbcf2b
+--- /dev/null
++++ b/supabase/import-metam4.sql
+@@ -0,0 +1,251 @@
++-- =============================================================================
++--  METAM4 IMPORT FONKSİYONU
++--  Parser'ın ürettiği JSON'u platform tablolarına yazar.
++--
++--  Kimlik kuralı (IS Group iş akışı):
++--    METAM4 "Name" alanı = koreografi adı  ->  performanslar.choreography_title
++--    METAM4 "Name" alanı boşsa               ->  otomatik "Guest N" atanır
++--    Gerçek dansçı adı (real_name) panelde sonradan girilebilir, GİZLİ kalır.
++--
++--  Kullanım:
++--    select public.apply_metam4_import('<import_id>', '<parsed_json>'::jsonb);
++-- =============================================================================
++
++create or replace function public.apply_metam4_import(
++  p_event_id   uuid,
++  p_payload    jsonb,
++  p_import_id  uuid default null
++)
++returns jsonb
++language plpgsql
++security definer
++set search_path = public
++as $$
++declare
++  v_discipline text;
++  v_discipline_obj jsonb;
++  v_node_key   text;
++  v_node       jsonb;
++  v_category   uuid;
++  v_event      uuid;
++  v_judge      uuid;
++  v_perf       uuid;
++  v_result     uuid;
++  v_club       uuid;
++  v_guest_no   int := 0;
++  v_label      text;
++  v_full_name  text;
++  v_judge_id   uuid;
++  v_mark       numeric;
++  v_bib        int;
++  v_name       text;
++  v_club_name  text;
++  v_round      text;
++  v_marks      text;
++  v_sum        numeric;
++  v_place      int;
++  v_counter    int := 0;
++  v_perf_count int := 0;
++  v_cat_count  int := 0;
++  v_judge_count int := 0;
++  v_score_count int := 0;
++  v_judge_labels text[];
++  v_judge_mark  numeric[];
++  v_k          int;
++  v_perf_map   jsonb := '{}'::jsonb;
++  v_perf_json  jsonb;
++  v_ev_slug    citext;
++  v_ev_title   text;
++  v_discipline_slug text;
++begin
++  -- service_role (sunucu tarafi API) doğrudan geçer; kullanıcı token'ı için yetki kontrolü yapılır.
++  if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
++    if not public.is_staff() and not public.can_edit_event(p_event_id) then
++      raise exception 'Yetkin yok';
++    end if;
++  end if;
++
++  select e.slug, e.title into v_ev_slug, v_ev_title
++    from public.events e where e.id = p_event_id;
++  if v_ev_slug is null then raise exception 'Etkinlik bulunamadi: %', p_event_id; end if;
++
++  -- ---------------------------------------------------------------------------
++  -- Her disiplin/numara çifti bir "kategori" olur
++  -- ---------------------------------------------------------------------------
++  for v_discipline, v_discipline_obj in
++    select d.key, d.value from jsonb_each(p_payload->'disciplines') d
++  loop
++    for v_node_key, v_node in
++      select n.key, n.value from jsonb_each(v_discipline_obj) n
++    loop
++      v_cat_count := v_cat_count + 1;
++
++      v_discipline_slug := regexp_replace(lower(v_discipline), '[^a-z0-9]+', '-', 'g');
++
++      insert into public.event_categories (event_id, name, title, discipline, display_order)
++      values (
++        p_event_id,
++        coalesce(v_node#>>'{meta,competition}', v_node#>>'{meta,title}', v_node_key),
++        v_node#>>'{meta,title}',
++        v_discipline_slug,
++        v_cat_count
++      )
++      on conflict do nothing;
++
++      select id into v_category from public.event_categories
++       where event_id = p_event_id
++         and name = coalesce(v_node#>>'{meta,competition}', v_node#>>'{meta,title}', v_node_key)
++         and discipline = v_discipline_slug
++       order by display_order desc
++       limit 1;
++
++      if v_category is null then continue; end if;
++
++      -- -----------------------------------------------------------------------
++      -- JÜRİLER
++      -- -----------------------------------------------------------------------
++      for v_label, v_full_name in
++        select j->>'label', j->>'full_name'
++          from jsonb_array_elements(coalesce(v_node->'judges','[]'::jsonb)) j
++      loop
++        insert into public.judges (event_id, event_category_id, label, full_name, role)
++        values (p_event_id, v_category, v_label, v_full_name, 'adjudicator')
++        on conflict (event_category_id, label) do update set full_name = excluded.full_name;
++        v_judge_count := v_judge_count + 1;
++      end loop;
++
++      -- -----------------------------------------------------------------------
++      -- PERFORMANSLAR (koreografi adı veya Guest N)
++      -- -----------------------------------------------------------------------
++      v_guest_no := 0;
++      v_perf_map := '{}'::jsonb;
++
++      for v_perf_json in
++        select p
++          from jsonb_array_elements(coalesce(v_node->'performances','[]'::jsonb)) p
++          order by (p->>'place') nulls last, (p->>'bib_number')
++      loop
++        v_bib       := (v_perf_json->>'bib_number')::int;
++        v_name      := nullif(trim(v_perf_json->>'name'), '');
++        v_club_name := nullif(trim(v_perf_json->>'club'), '');
++        v_round     := coalesce(nullif(v_perf_json->>'round',''), 'Final');
++        v_marks     := nullif(v_perf_json->>'marks', '');
++        v_sum       := (v_perf_json->>'sum')::numeric;
++        v_place     := (v_perf_json->>'place')::int;
++        v_counter := v_counter + 1;
++
++        -- Kulüp: yoksa organizatör (IS Group) atanır
++        if v_club_name is not null then
++          insert into public.clubs (name, slug, accreditation)
++          values (v_club_name, regexp_replace(lower(v_club_name), '[^a-z0-9]+', '-', 'g'), 'accredited')
++          on conflict (slug) do update set name = excluded.name
++          returning id into v_club;
++        else
++          select id into v_club from public.clubs where is_organizer limit 1;
++        end if;
++
++        -- Koreografi adı yoksa Guest N
++        if v_name is null then
++          v_guest_no := v_guest_no + 1;
++        end if;
++
++        insert into public.performances (
++          event_category_id, club_id, bib_number,
++          choreography_title, guest_number, is_guest
++        )
++        values (
++          v_category, v_club, v_bib,
++          v_name, case when v_name is null then v_guest_no else null end,
++          (v_name is null)
++        )
++        returning id into v_perf;
++
++        v_perf_map := v_perf_map || jsonb_build_object(v_bib::text, v_perf::text);
++        v_perf_count := v_perf_count + 1;
++
++        -- ---------------------------------------------------------------------
++        -- SONUÇ
++        -- ---------------------------------------------------------------------
++        insert into public.results (performance_id, round, place, sum, marks)
++        values (v_perf, v_round, v_place, v_sum, v_marks)
++        on conflict (performance_id, round) do update
++          set place = excluded.place, sum = excluded.sum, marks = excluded.marks
++        returning id into v_result;
++
++        -- ---------------------------------------------------------------------
++        -- JÜRİ PUNANLARI (marks: "311" -> A=3 B=1 C=1)
++        -- ---------------------------------------------------------------------
++        select array_agg(x.judge_json->>'label' order by x.judge_json->>'label'),
++               array_agg((v_perf_json->'judge_marks'->>((x.idx-1)::int))::numeric order by x.judge_json->>'label')
++          into v_judge_labels, v_judge_mark
++          from jsonb_array_elements(coalesce(v_node->'judges','[]'::jsonb))
++               with ordinality as x(judge_json, idx)
++          where (v_perf_json->'judge_marks'->>((x.idx-1)::int)) is not null;
++
++        if v_judge_labels is not null then
++          for v_k in 1 .. array_length(v_judge_labels, 1) loop
++            v_label := v_judge_labels[v_k];
++            v_mark := v_judge_mark[v_k];
++
++            select id into v_judge_id from public.judges
++             where event_category_id = v_category and label = v_label;
++
++            if v_judge_id is not null then
++              insert into public.judge_scores (result_id, judge_id, mark)
++              values (v_result, v_judge_id, v_mark)
++              on conflict (result_id, judge_id) do update set mark = excluded.mark;
++              v_score_count := v_score_count + 1;
++            end if;
++          end loop;
++        end if;
++      end loop;
++    end loop;
++  end loop;
++
++  -- Etkinlik bilgisini güncelle
++  update public.events
++     set source = 'metam4',
++         source_ref = p_payload#>>'{stats,source_ref}',
++         city = coalesce(city, (select j.val->>'place' from jsonb_path_query(
++             p_payload, '$.disciplines.**.meta.place') as j(val) limit 1))
++   where id = p_event_id;
++
++  -- Import durumunu güncelle
++  if p_import_id is not null then
++    update public.imports
++       set status = 'parsed',
++           stats = jsonb_build_object(
++             'categories', v_cat_count,
++             'performances', v_perf_count,
++             'judges', v_judge_count,
++             'judge_scores', v_score_count
++           )
++     where id = p_import_id;
++  end if;
++
++  return jsonb_build_object(
++    'ok', true,
++    'event_id', p_event_id,
++    'categories', v_cat_count,
++    'performances', v_perf_count,
++    'judges', v_judge_count,
++    'judge_scores', v_score_count
++  );
++end;
++$$;
++
++grant execute on function public.apply_metam4_import(uuid, jsonb, uuid) to authenticated;
++
++
++-- =============================================================================
++--  ÖRNEK KULLANIM
++--  1) Parser çıktısını kaydet:
++--       node scripts/parse-metam4.mjs upload.rar > parsed.json
++--  2) Import kaydı oluştur (panel üzerinden de yapılabilir)
++--  3) Uygula:
++--       select public.apply_metam4_import(
++--         '<event_id>'::uuid,
++--         pg_read_file('/tmp/parsed.json')::jsonb,   -- ya da parametre olarak
++--         '<import_id>'::uuid
++--       );
++-- =============================================================================
+diff --git a/supabase/schema.sql b/supabase/schema.sql
+new file mode 100644
+index 0000000..072f40f
+--- /dev/null
++++ b/supabase/schema.sql
+@@ -0,0 +1,845 @@
++-- =============================================================================
++--  IS GROUP DANCEHUBTR — VERITABANI ŞEMASI v1
++--  Supabase SQL Editor'da tek seferde çalıştır.
++--  Hedef: PostgreSQL 15+ / Supabase
++--
++--  MODEL:
++--    Platform yalnızca IS Group'ın kendi organizasyonları içindir.
++--    Katılımcılar IS Group + akrediteli diğer kulüplerden gelir.
++--    Kamuya açık kimlik = Koreografi adı, yoksa "Guest N".
++--    Gerçek isim/kişisel veri hiçbir zaman herkese açık değildir.
++--    Sonuçlar masa hakemi tarafından METAM4 export (RAR) olarak yüklenir.
++-- =============================================================================
++--  EKLENTİLER
++-- =============================================================================
++
++create extension if not exists "pgcrypto";
++create extension if not exists "citext";
++
++-- =============================================================================
++--  1. KİMLİK VE KULÜPLER
++-- =============================================================================
++
++-- Kullanıcı profili. id = auth.users.id (Supabase Auth ile birebir).
++create table if not exists public.profiles (
++  id          uuid primary key references auth.users(id) on delete cascade,
++  email       citext unique,
++  full_name   text,
++  role        text not null default 'user'
++                check (role in ('admin','staff','user')),
++  avatar_url  text,
++  phone       text,
++  created_at  timestamptz not null default now()
++);
++
++-- Kulüpler: IS Group + akrediteli misafir kulüpler
++create table if not exists public.clubs (
++  id            uuid primary key default gen_random_uuid(),
++  name          text not null,
++  slug          citext unique not null,
++  city          text,
++  logo_url      text,
++  bio           text,
++  accreditation text not null default 'accredited'
++                  check (accreditation in ('accredited','pending','suspended')),
++  is_organizer  boolean not null default false,
++  website       text,
++  created_at    timestamptz not null default now()
++);
++
++-- Kulüp üyeliği (panel ekibi birden fazla kulüpte olabilir)
++create table if not exists public.club_members (
++  id           uuid primary key default gen_random_uuid(),
++  club_id      uuid not null references public.clubs(id) on delete cascade,
++  user_id      uuid not null references public.profiles(id) on delete cascade,
++  role_in_club text not null default 'member'
++                 check (role_in_club in ('owner','manager','coach','member')),
++  created_at   timestamptz not null default now(),
++  unique (club_id, user_id)
++);
++
++
++-- =============================================================================
++--  2. ETKİNLİKLER VE KATEGORİLER
++-- =============================================================================
++
++create table if not exists public.venues (
++  id       uuid primary key default gen_random_uuid(),
++  name     text not null,
++  address  text,
++  city     text,
++  lat      numeric(9,6),
++  lng      numeric(9,6),
++  capacity int
++);
++
++-- Bir etkinlik = METAM4'teki bir yarışma günü
++create table if not exists public.events (
++  id                uuid primary key default gen_random_uuid(),
++  slug              citext unique not null,
++  title             text not null,             -- "4.METAMORFOZ SHOW DANCE"
++  subtitle          text,                      -- "22.12.2024 - NEV-İ"
++  organizer_club_id uuid references public.clubs(id) on delete set null,
++  venue_id          uuid references public.venues(id) on delete set null,
++  discipline        text not null default 'show_dance'
++                      check (discipline in ('show_dance','couple_dance','hip_hop','improvisation','other')),
++  start_date        date not null,
++  end_date          date,
++  city              text,
++  status            text not null default 'draft'
++                      check (status in ('draft','published','archived')),
++  cover_url         text,
++  -- METAM4 yüklemesinden gelen ham meta
++  source            text not null default 'manual'
++                      check (source in ('manual','metam4')),
++  source_ref        text,                      -- orijinal export klasör adı
++  -- Yayın kontrolü
++  results_published boolean not null default false,
++  published_at      timestamptz,
++  created_at        timestamptz not null default now()
++);
++create index if not exists events_status_idx on public.events(status, start_date desc);
++create index if not exists events_org_idx    on public.events(organizer_club_id);
++
++-- Etkinlik altı yarışma kategorileri
++-- METAM4'teki "Competition" + "Title" çiftine karşılık gelir
++-- ör. Competition: "TDSFART Juvenile S.KADIN Show Dance", Title: "KARAYIP SOLO KADIN ADULT"
++create table if not exists public.event_categories (
++  id             uuid primary key default gen_random_uuid(),
++  event_id       uuid not null references public.events(id) on delete cascade,
++  name           text not null,          -- Competition (yarışma adı)
++  title          text,                   -- Title (kategori alt adı)
++  age_group      text,                   -- "Juvenile", "Adult", "Children 2"
++  dance_style    text,                   -- "Show Dance", "Modern", "Latin"
++  discipline     text,                   -- "couple", "solo", "duo", "group"
++  max_place      int,                    -- 1., 2., 3-4. gibi final sınırı
++  display_order  int not null default 0,
++  created_at     timestamptz not null default now()
++);
++create index if not exists event_categories_event_idx on public.event_categories(event_id, display_order);
++
++
++-- =============================================================================
++--  3. KATILIMCILAR (PERFORMANSLAR)
++-- =============================================================================
++
++-- Bir dansçı = bir performans satırı.
++-- Kamuya açık kimlik: choreography_title, yoksa "Guest N".
++-- real_name yalnızca panelde görünür.
++create table if not exists public.performances (
++  id                 uuid primary key default gen_random_uuid(),
++  event_category_id  uuid not null references public.event_categories(id) on delete cascade,
++  club_id            uuid references public.clubs(id) on delete set null,
++  bib_number         int,                   -- METAM4 "No." (ör. 179)
++  real_name          text,                  -- GİZLİ — panel/publika asla görmez
++  choreography_title text,                  -- "SICAK BIR YUVA" gibi
++  guest_number       int,                   -- koreografi adı yoksa 1..N
++  is_guest           boolean not null default false,
++  display_name       text generated always as (
++                       case
++                         when guest_number is not null then 'Guest ' || guest_number::text
++                         else coalesce(choreography_title, 'Guest')
++                       end
++                     ) stored,
++  created_at         timestamptz not null default now(),
++  constraint guest_pair unique (event_category_id, guest_number),
++  constraint identity_present check (choreography_title is not null or guest_number is not null)
++);
++create index if not exists performances_cat_idx  on public.performances(event_category_id);
++create index if not exists performances_club_idx on public.performances(club_id);
++
++
++-- =============================================================================
++--  4. JÜRİLER VE SONUÇLAR
++-- =============================================================================
++
++-- Jüri üyeleri (METAM4 "Adjudicator(s)")
++-- Jüri paneli KATEGORİYE bağlıdır: her yarışma kategorisinin kendi jüri ekibi vardır.
++-- (Aynı etkinlikte farklı kategorilerde farklı jüri olabilir — unique (event_id,label) YANLIŞ olurdu.)
++create table if not exists public.judges (
++  id                uuid primary key default gen_random_uuid(),
++  event_id          uuid not null references public.events(id) on delete cascade,
++  event_category_id uuid not null references public.event_categories(id) on delete cascade,
++  label             text not null,        -- "A", "B", "C" ...
++  full_name         text not null,
++  country           text,
++  role              text not null default 'adjudicator'
++                      check (role in ('adjudicator','chairman','scrutineer')),
++  created_at        timestamptz not null default now(),
++  unique (event_category_id, label)
++);
++create index if not exists judges_event_idx on public.judges(event_id);
++
++-- Bir performansın bir turdaki sonucu
++create table if not exists public.results (
++  id                 uuid primary key default gen_random_uuid(),
++  performance_id     uuid not null references public.performances(id) on delete cascade,
++  round              text not null default 'Final',   -- "Final", "1", "2", "Heat"
++  place              int,                              -- 1,2,3...
++  place_label        text,                             -- "1.", "2.", "3-4.", "Finalist"
++  sum                numeric,                          -- jüri puanlarının toplamı
++  marks              text,                             -- ham string: "311", "11111", "2,0"
++  qualified_for_final boolean,
++  withdrawn          boolean not null default false,
++  created_at         timestamptz not null default now(),
++  unique (performance_id, round)
++);
++create index if not exists results_perf_idx on public.results(performance_id);
++create index if not exists results_place_idx on public.results(round, place);
++
++-- Jüri bazlı detay: her jüri her performansa ne verdi
++--   ordinal (skating): 1,2,3
++--   marks   (puanlı)  : 3.25, 4.00 ...
++create table if not exists public.judge_scores (
++  id        uuid primary key default gen_random_uuid(),
++  result_id uuid not null references public.results(id) on delete cascade,
++  judge_id  uuid not null references public.judges(id) on delete cascade,
++  mark      numeric(6,3) not null,
++  is_tie    boolean not null default false,   -- "1.-2." gibi beraberlik
++  unique (result_id, judge_id)
++);
++create index if not exists judge_scores_result_idx on public.judge_scores(result_id);
++
++
++-- =============================================================================
++--  5. YÜKLEME (MASA HAKEMİ)
++-- =============================================================================
++
++-- Masa hakemi için tek kullanımlık / süreli link
++create table if not exists public.import_tokens (
++  id           uuid primary key default gen_random_uuid(),
++  event_id     uuid not null references public.events(id) on delete cascade,
++  token        text not null unique,
++  label        text,                      -- "Masa hakemi - Ahmet"
++  expires_at   timestamptz not null,
++  max_uses     int not null default 3,
++  used_count   int not null default 0,
++  revoked_at   timestamptz,
++  created_by   uuid references public.profiles(id) on delete set null,
++  created_at   timestamptz not null default now()
++);
++create index if not exists import_tokens_event_idx on public.import_tokens(event_id);
++
++-- Yüklenen dosya denetim izi
++create table if not exists public.imports (
++  id             uuid primary key default gen_random_uuid(),
++  event_id       uuid not null references public.events(id) on delete cascade,
++  token_id       uuid references public.import_tokens(id) on delete set null,
++  file_name      text not null,
++  file_size      bigint,
++  file_hash      text,
++  storage_path   text,
++  status         text not null default 'uploaded'
++                   check (status in ('uploaded','parsing','parsed','committed','failed','discarded')),
++  parser_version text,
++  stats          jsonb,                    -- {"events":1,"categories":12,"performances":48,...}
++  error_message  text,
++  uploaded_by    uuid references public.profiles(id) on delete set null,
++  created_at     timestamptz not null default now(),
++  committed_at   timestamptz
++);
++create index if not exists imports_event_idx on public.imports(event_id, created_at desc);
++
++-- Parse edilen ham satırlar (hata ayıklaması / onay ekranı)
++create table if not exists public.import_rows (
++  id           uuid primary key default gen_random_uuid(),
++  import_id    uuid not null references public.imports(id) on delete cascade,
++  row_no       int not null,
++  category_ref text,                       -- kaynak klasör: "show_dans/0001"
++  raw          jsonb,                      -- ham htm satırı
++  matched      boolean not null default false,
++  performance_id uuid references public.performances(id) on delete set null,
++  error        text,
++  created_at   timestamptz not null default now()
++);
++create index if not exists import_rows_import_idx on public.import_rows(import_id, row_no);
++
++
++-- =============================================================================
++--  6. MEDYA (FOTOĞRAF / VİDEO)
++-- =============================================================================
++
++create table if not exists public.media (
++  id             uuid primary key default gen_random_uuid(),
++  event_id       uuid not null references public.events(id) on delete cascade,
++  performance_id uuid references public.performances(id) on delete cascade,
++  category_id    uuid references public.event_categories(id) on delete cascade,
++  uploaded_by    uuid references public.profiles(id) on delete set null,
++  type           text not null default 'photo'
++                   check (type in ('photo','video')),
++  url            text not null,
++  thumbnail_url  text,
++  captions       text,
++  tags           text[] not null default '{}',
++  is_public      boolean not null default true,
++  sort_order     int not null default 0,
++  created_at     timestamptz not null default now()
++);
++create index if not exists media_event_idx on public.media(event_id, sort_order);
++create index if not exists media_perf_idx  on public.media(performance_id);
++
++create table if not exists public.media_albums (
++  id         uuid primary key default gen_random_uuid(),
++  event_id   uuid not null references public.events(id) on delete cascade,
++  name       text not null,
++  cover_url  text,
++  created_at timestamptz not null default now()
++);
++
++create table if not exists public.media_album_items (
++  album_id uuid not null references public.media_albums(id) on delete cascade,
++  media_id uuid not null references public.media(id) on delete cascade,
++  sort_order int not null default 0,
++  primary key (album_id, media_id)
++);
++
++
++-- =============================================================================
++--  7. BEKLEME LİSTESİ (ERKEN ERİŞİM)
++-- =============================================================================
++
++create table if not exists public.waitlist (
++  id         uuid primary key default gen_random_uuid(),
++  email      citext unique not null,
++  source     text not null default 'landing',
++  created_at timestamptz not null default now()
++);
++
++-- Policies RLS bölümünde tanımlanır (is_staff() fonksiyonu önce gelmeli).
++alter table public.waitlist enable row level security;
++
++
++-- =============================================================================
++--  8. BİLDİRİMLER
++-- =============================================================================
++
++create table if not exists public.notifications (
++  id         uuid primary key default gen_random_uuid(),
++  user_id    uuid not null references public.profiles(id) on delete cascade,
++  type       text not null default 'info',
++  title      text not null,
++  body       text,
++  link       text,
++  is_read    boolean not null default false,
++  created_at timestamptz not null default now()
++);
++create index if not exists notifications_user_idx on public.notifications(user_id, is_read, created_at desc);
++
++
++-- =============================================================================
++--  9. YARDIMCI FONKSİYONLAR (RLS politikaları bunları kullanır)
++--     NOT: Tablolar oluşturulduktan SONRA tanımlanır — aksi halde
++--     Postgres fonksiyonu doğrularken "relation does not exist" hatası verir.
++-- -----------------------------------------------------------------------------
++
++-- Kullanıcının rolü
++create or replace function public.current_role()
++returns text
++language sql stable security definer set search_path = public
++as $$
++  select coalesce((select role from public.profiles where id = auth.uid()), 'guest');
++$$;
++
++-- Platform yöneticisi (IS Group ekibi)
++create or replace function public.is_admin()
++returns boolean language sql stable security definer set search_path = public
++as $$ select public.current_role() = 'admin'; $$;
++
++-- Panel ekibi (sonuç onaylayan, içerek yöneten)
++create or replace function public.is_staff()
++returns boolean language sql stable security definer set search_path = public
++as $$ select public.current_role() in ('admin','staff'); $$;
++
++-- Verilen kulüpte yetkili mi?
++create or replace function public.is_club_member(p_club_id uuid, p_roles text[] default null)
++returns boolean language sql stable security definer set search_path = public
++as $$
++  select exists (
++    select 1 from public.club_members m
++    where m.club_id = p_club_id
++      and m.user_id = auth.uid()
++      and (p_roles is null or m.role_in_club = any(p_roles))
++  );
++$$;
++
++-- Etkinliği düzenleyebilir mi? (organizatör kulübün yöneticisi veya admin/staff)
++create or replace function public.can_edit_event(p_event_id uuid)
++returns boolean language sql stable security definer set search_path = public
++as $$
++  select public.is_staff() or exists (
++    select 1 from public.events e
++    join public.club_members m on m.club_id = e.organizer_club_id and m.user_id = auth.uid()
++    where e.id = p_event_id and m.role_in_club in ('owner','manager')
++  );
++$$;
++
++-- Yükleme tokenı geçerli mi? (masa hakemi linki)
++create or replace function public.valid_import_token(p_token text)
++returns uuid language sql stable security definer set search_path = public
++as $$
++  select t.event_id from public.import_tokens t
++  where t.token = p_token
++    and t.expires_at > now()
++    and t.used_count < t.max_uses
++    and t.revoked_at is null
++  limit 1;
++$$;
++
++
++-- =============================================================================
++--  10. GÖRÜNÜMLER (VIEW'LER) — GİZLİLİK KATMANI
++--     Gerçek isim burada ASLA görünmez.
++-- =============================================================================
++
++-- Performansların kamuya açık hali
++create or replace view public.public_performances
++with (security_invoker = false) as
++select
++  p.id,
++  p.event_category_id,
++  p.club_id,
++  c.name  as club_name,
++  c.slug  as club_slug,
++  p.bib_number,
++  p.display_name,
++  p.is_guest,
++  p.guest_number,
++  p.choreography_title
++from public.performances p
++left join public.clubs c on c.id = p.club_id;
++
++-- Sonuçların kamuya açık hali (jüri detayıyla birlikte)
++create or replace view public.public_results
++with (security_invoker = false) as
++select
++  r.id,
++  r.performance_id,
++  r.round,
++  r.place,
++  r.place_label,
++  r.sum,
++  r.marks,
++  r.qualified_for_final,
++  pp.display_name,
++  pp.choreography_title,
++  pp.guest_number,
++  pp.bib_number,
++  pp.club_id,
++  pp.club_name,
++  pp.event_category_id
++from public.results r
++join public.public_performances pp on pp.id = r.performance_id;
++
++-- Jüri puanlarının kamuya açık hali
++create or replace view public.public_judge_scores
++with (security_invoker = false) as
++select
++  js.id,
++  js.result_id,
++  js.judge_id,
++  j.label,
++  j.full_name,
++  j.role,
++  js.mark,
++  js.is_tie,
++  pp.display_name,
++  pp.club_name,
++  pp.event_category_id
++from public.judge_scores js
++join public.judges j on j.id = js.judge_id
++join public.public_results pp on pp.id = js.result_id;
++
++
++-- =============================================================================
++
++-- -----------------------------------------------------------------------------
++--  11. RLS — SATIR SEVİYESİ GÜVENLİK
++-- =============================================================================
++
++-- ---- Bekleme listesi -------------------------------------------------------
++drop policy if exists "waitlist: herkes ekleyebilir" on public.waitlist;
++create policy "waitlist: herkes ekleyebilir" on public.waitlist
++  for insert to anon, authenticated with check (true);
++
++drop policy if exists "waitlist: sadece staff okur" on public.waitlist;
++create policy "waitlist: sadece staff okur" on public.waitlist
++  for select to authenticated using (public.is_staff());
++
++alter table public.profiles          enable row level security;
++alter table public.clubs             enable row level security;
++alter table public.club_members      enable row level security;
++alter table public.venues            enable row level security;
++alter table public.events            enable row level security;
++alter table public.event_categories  enable row level security;
++alter table public.performances      enable row level security;
++alter table public.judges            enable row level security;
++alter table public.results           enable row level security;
++alter table public.judge_scores      enable row level security;
++alter table public.import_tokens     enable row level security;
++alter table public.imports           enable row level security;
++alter table public.import_rows       enable row level security;
++alter table public.media             enable row level security;
++alter table public.media_albums      enable row level security;
++alter table public.media_album_items enable row level security;
++alter table public.notifications     enable row level security;
++
++-- ---- profiles ----
++drop policy if exists "profiles: kendi profilini oku" on public.profiles;
++create policy "profiles: kendi profilini oku" on public.profiles
++  for select using (id = auth.uid() or public.is_staff());
++
++drop policy if exists "profiles: kendi profilini guncelle" on public.profiles;
++create policy "profiles: kendi profilini guncelle" on public.profiles
++  for update using (id = auth.uid()) with check (id = auth.uid());
++
++drop policy if exists "profiles: staff her seyi yonetir" on public.profiles;
++create policy "profiles: staff her seyi yonetir" on public.profiles
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- clubs: herkese açık okunur, yalnız yetkili yazar ----
++drop policy if exists "clubs: herkes okur" on public.clubs;
++create policy "clubs: herkes okur" on public.clubs
++  for select using (true);
++
++drop policy if exists "clubs: yetkili yazar" on public.clubs;
++create policy "clubs: yetkili yazar" on public.clubs
++  for all using (public.is_staff() or public.is_club_member(id, array['owner','manager']))
++  with check (public.is_staff() or public.is_club_member(id, array['owner','manager']));
++
++-- ---- club_members ----
++drop policy if exists "club_members: kendi kulubu" on public.club_members;
++create policy "club_members: kendi kulubu" on public.club_members
++  for select using (user_id = auth.uid() or public.is_staff()
++                    or public.is_club_member(club_id, array['owner','manager']));
++
++drop policy if exists "club_members: yetkili yazar" on public.club_members;
++create policy "club_members: yetkili yazar" on public.club_members
++  for all using (public.is_staff() or public.is_club_member(club_id, array['owner','manager']))
++  with check (public.is_staff() or public.is_club_member(club_id, array['owner','manager']));
++
++-- ---- venues ----
++drop policy if exists "venues: herkes okur" on public.venues;
++create policy "venues: herkes okur" on public.venues for select using (true);
++
++drop policy if exists "venues: staff yazar" on public.venues;
++create policy "venues: staff yazar" on public.venues
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- events: yayınlananlar herkese açık ----
++drop policy if exists "events: yayinlanan herkese acik" on public.events;
++create policy "events: yayinlanan herkese acik" on public.events
++  for select using (status = 'published' or public.can_edit_event(id));
++
++drop policy if exists "events: yetkili yazar" on public.events;
++create policy "events: yetkili yazar" on public.events
++  for all using (public.can_edit_event(id)) with check (public.can_edit_event(id));
++
++-- ---- event_categories ----
++drop policy if exists "categories: yayinlanan etkinlige ait" on public.event_categories;
++create policy "categories: yayinlanan etkinlige ait" on public.event_categories
++  for select using (
++    exists (select 1 from public.events e
++            where e.id = event_id and (e.status = 'published' or public.can_edit_event(e.id)))
++  );
++
++drop policy if exists "categories: yetkili yazar" on public.event_categories;
++create policy "categories: yetkili yazar" on public.event_categories
++  for all using (public.can_edit_event(event_id)) with check (public.can_edit_event(event_id));
++
++-- ---- performances: HERKES okur ama gerçek isim gizli kalır ----
++-- Not: Gerçek isim (real_name) kolon seviyesinde gizlenemez.
++-- Çözüm: anon/authenticated için SELECT yetkisi performances'a verilmez,
++--         herkes public_performances view'ini okur.
++drop policy if exists "performances: panel gorur" on public.performances;
++create policy "performances: panel gorur" on public.performances
++  for select using (public.is_staff() or public.can_edit_event(
++    (select ec.event_id from public.event_categories ec where ec.id = event_category_id)
++  ));
++
++drop policy if exists "performances: yetkili yazar" on public.performances;
++create policy "performances: yetkili yazar" on public.performances
++  for all using (public.can_edit_event(
++    (select ec.event_id from public.event_categories ec where ec.id = event_category_id)
++  )) with check (public.can_edit_event(
++    (select ec.event_id from public.event_categories ec where ec.id = event_category_id)
++  ));
++
++-- ---- judges ----
++drop policy if exists "judges: herkes okur" on public.judges;
++create policy "judges: herkes okur" on public.judges
++  for select using (exists (select 1 from public.events e
++                            where e.id = event_id and (e.status = 'published' or public.is_staff())));
++
++drop policy if exists "judges: staff yazar" on public.judges;
++create policy "judges: staff yazar" on public.judges
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- results ----
++drop policy if exists "results: herkes okur" on public.results;
++create policy "results: herkes okur" on public.results
++  for select using (exists (select 1 from public.performances p
++                            join public.event_categories ec on ec.id = p.event_category_id
++                            join public.events e on e.id = ec.event_id
++                            where p.id = performance_id
++                              and (e.status = 'published' or public.is_staff())));
++
++drop policy if exists "results: yetkili yazar" on public.results;
++create policy "results: yetkili yazar" on public.results
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- judge_scores ----
++drop policy if exists "judge_scores: herkes okur" on public.judge_scores;
++create policy "judge_scores: herkes okur" on public.judge_scores
++  for select using (exists (select 1 from public.results r
++                            join public.performances p on p.id = r.performance_id
++                            join public.event_categories ec on ec.id = p.event_category_id
++                            join public.events e on e.id = ec.event_id
++                            where r.id = result_id
++                              and (e.status = 'published' or public.is_staff())));
++
++drop policy if exists "judge_scores: yetkili yazar" on public.judge_scores;
++create policy "judge_scores: yetkili yazar" on public.judge_scores
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- import_tokens ----
++drop policy if exists "import_tokens: staff yonetir" on public.import_tokens;
++create policy "import_tokens: staff yonetir" on public.import_tokens
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- imports ----
++drop policy if exists "imports: staff yonetir" on public.imports;
++create policy "imports: staff yonetir" on public.imports
++  for all using (public.is_staff()) with check (public.is_staff());
++
++drop policy if exists "import_rows: staff yonetir" on public.import_rows;
++create policy "import_rows: staff yonetir" on public.import_rows
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- media ----
++drop policy if exists "media: herkes okur" on public.media;
++create policy "media: herkes okur" on public.media
++  for select using (is_public or public.is_staff());
++
++drop policy if exists "media: yetkili yazar" on public.media;
++create policy "media: yetkili yazar" on public.media
++  for all using (public.can_edit_event(event_id) or public.is_staff())
++  with check (public.can_edit_event(event_id) or public.is_staff());
++
++-- ---- media_albums ----
++drop policy if exists "media_albums: herkes okur" on public.media_albums;
++create policy "media_albums: herkes okur" on public.media_albums
++  for select using (true);
++
++drop policy if exists "media_albums: yetkili yazar" on public.media_albums;
++create policy "media_albums: yetkili yazar" on public.media_albums
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- media_album_items ----
++drop policy if exists "media_album_items: herkes okur" on public.media_album_items;
++create policy "media_album_items: herkes okur" on public.media_album_items
++  for select using (true);
++
++drop policy if exists "media_album_items: yetkili yazar" on public.media_album_items;
++create policy "media_album_items: yetkili yazar" on public.media_album_items
++  for all using (public.is_staff()) with check (public.is_staff());
++
++-- ---- notifications: sadece sahibi ----
++drop policy if exists "notifications: sadece sahibi" on public.notifications;
++create policy "notifications: sadece sahibi" on public.notifications
++  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
++
++
++-- =============================================================================
++--  12. VIEW ERİŞİM İZİNLERİ
++--     performances tablosunun kendisi anon'a KAPALI; herkes view üzerinden okur.
++-- =============================================================================
++
++revoke all on public.performances from anon, authenticated;
++grant  select on public.public_performances to anon, authenticated;
++grant  select on public.public_results     to anon, authenticated;
++grant  select on public.public_judge_scores to anon, authenticated;
++
++-- ---- Herkese açık okuma ---------------------------------------------------
++grant select on public.clubs, public.venues, public.events, public.event_categories,
++               public.judges, public.results, public.judge_scores, public.media,
++               public.media_albums, public.media_album_items
++  to anon, authenticated;
++
++-- ---- Bekleme listesi: form herkese açık, INSERT gerekli --------------------
++grant insert on public.waitlist to anon, authenticated;
++grant select on public.waitlist to authenticated;   -- okuma RLS ile staff'a açık
++
++-- ---- Panel üyeleri (staff) yazma yetkileri --------------------------------
++grant insert, update, delete on public.clubs, public.venues, public.events,
++                public.event_categories, public.performances, public.judges,
++                public.results, public.judge_scores, public.import_tokens,
++                public.imports, public.import_rows, public.media,
++                public.media_albums, public.media_album_items,
++                public.notifications
++  to authenticated;
++
++grant insert, update on public.profiles to authenticated;
++grant select on public.profiles to authenticated;
++
++-- service_role: tüm yetkiler (sunucu tarafı API import için)
++grant all on all tables in schema public to service_role;
++grant all on all sequences in schema public to service_role;
++
++-- Panel üyeleri performansları gerçek isimleriyle görebilsin
++grant select on public.performances to authenticated;
++create policy "performances: staff gercek isim gorur" on public.performances
++  for select using (public.is_staff());
++
++
++-- =============================================================================
++--  13. YÜKLEME AKIŞI — FONKSİYONLAR
++-- =============================================================================
++
++-- Token'ı kullanıp import kaydı oluştur (masa hakemi çağırır)
++create or replace function public.begin_import(p_token text, p_file_name text, p_file_size bigint)
++returns uuid
++language plpgsql security definer set search_path = public
++as $$
++declare
++  v_event_id uuid;
++  v_token_id uuid;
++  v_import_id uuid;
++begin
++  select t.id, t.event_id into v_token_id, v_event_id
++    from public.import_tokens t
++   where t.token = p_token
++     and t.expires_at > now()
++     and t.used_count < t.max_uses
++     and t.revoked_at is null
++   limit 1;
++
++  if v_event_id is null then
++    raise exception 'Gecersiz veya suresi dolmus yukleme linki';
++  end if;
++
++  update public.import_tokens
++     set used_count = used_count + 1
++   where id = v_token_id;
++
++  insert into public.imports (event_id, token_id, file_name, file_size, status)
++  values (v_event_id, v_token_id, p_file_name, p_file_size, 'uploaded')
++  returning id into v_import_id;
++
++  return v_import_id;
++end;
++$$;
++
++grant execute on function public.begin_import(text, text, bigint) to anon, authenticated;
++
++-- Yüklemeyi onayla -> sonuçlar yazılır, yayın durumu güncellenir
++create or replace function public.commit_import(p_import_id uuid)
++returns jsonb
++language plpgsql security definer set search_path = public
++as $$
++declare
++  v_import public.imports%rowtype;
++begin
++  select * into v_import from public.imports where id = p_import_id;
++  if v_import.id is null then raise exception 'Import bulunamadi'; end if;
++  if not public.is_staff() and not public.can_edit_event(v_import.event_id) then
++    raise exception 'Yetkin yok';
++  end if;
++
++  update public.imports set status = 'committed', committed_at = now() where id = p_import_id;
++  update public.events set results_published = true, published_at = coalesce(published_at, now())
++   where id = v_import.event_id;
++
++  return jsonb_build_object('ok', true, 'event_id', v_import.event_id);
++end;
++$$;
++
++grant execute on function public.commit_import(uuid) to authenticated;
++
++
++-- =============================================================================
++--  14. TRIGGER'LAR
++-- =============================================================================
++
++-- Yeni kullanıcı kaydı -> profil satırı
++create or replace function public.handle_new_user()
++returns trigger language plpgsql security definer set search_path = public
++as $$
++begin
++  insert into public.profiles (id, email, full_name, role)
++  values (new.id, new.email, new.raw_user_meta_data->>'full_name', 'user')
++  on conflict (id) do nothing;
++  return new;
++end;
++$$;
++
++drop trigger if exists on_auth_user_created on auth.users;
++create trigger on_auth_user_created
++  after insert on auth.users
++  for each row execute function public.handle_new_user();
++
++
++-- =============================================================================
++--  15. ÖRNEK VERİ — IS GROUP KURULUMU
++-- =============================================================================
++
++insert into public.clubs (name, slug, city, accreditation, is_organizer)
++values ('IS Group','is-group','Istanbul','accredited', true)
++on conflict (slug) do nothing;
++
++insert into public.clubs (name, slug, city, accreditation, is_organizer)
++values ('ISIL SOZGUZEL GENCLIK VE SPOR KULUBU DER','isil-sozguzel','Istanbul','accredited', false)
++on conflict (slug) do nothing;
++
++
++-- =============================================================================
++--  16. STORAGE — results-imports bucket'ı
++-- =============================================================================
++
++insert into storage.buckets (id, name, public)
++values ('results-imports','results-imports', false)
++on conflict (id) do nothing;
++
++-- Masa hakemi token ile yükleyebilir
++drop policy if exists "results-imports: token ile yukleme" on storage.objects;
++create policy "results-imports: token ile yukleme" on storage.objects
++  for insert to anon, authenticated
++  with check (
++    bucket_id = 'results-imports'
++    and exists (
++      select 1 from public.import_tokens t
++      where t.token = (storage.foldername(name))[1]
++        and t.expires_at > now()
++        and t.used_count <= t.max_uses
++        and t.revoked_at is null
++    )
++  );
++
++-- Panel yönetebilir
++drop policy if exists "results-imports: staff yonetir" on storage.objects;
++create policy "results-imports: staff yonetir" on storage.objects
++  for all to authenticated
++  using (bucket_id = 'results-imports' and public.is_staff())
++  with check (bucket_id = 'results-imports' and public.is_staff());
++
++-- Medya bucket'ı: herkese açık okuma, panel yazma
++insert into storage.buckets (id, name, public)
++values ('event-media','event-media', true)
++on conflict (id) do nothing;
++
++drop policy if exists "event-media: herkes okur" on storage.objects;
++create policy "event-media: herkes okur" on storage.objects
++  for select to anon, authenticated using (bucket_id = 'event-media');
++
++drop policy if exists "event-media: yetkili yazar" on storage.objects;
++create policy "event-media: yetkili yazar" on storage.objects
++  for insert to authenticated with check (bucket_id = 'event-media' and public.is_staff());
++
++drop policy if exists "event-media: yetkili siler" on storage.objects;
++create policy "event-media: yetkili siler" on storage.objects
++  for delete to authenticated using (bucket_id = 'event-media' and public.is_staff());
++
++
++-- =============================================================================
++--  BİTTİ
++--  Sonraki adım: METAM4 RAR parser (Node/TS) + admin panel ekranları
++-- =============================================================================
+-- 
+2.39.5
+
+
+From a8933625068abe8f1f8b2196e7c3fb8ebc5e256b Mon Sep 17 00:00:00 2001
+From: Selma Kara <selmakara@users.noreply.github.com>
+Date: Wed, 4 Nov 2026 12:45:49 +0000
+Subject: [PATCH] =?UTF-8?q?feat:=20SS1-7=20site=20degisiklikleri=20?=
+ =?UTF-8?q?=E2=80=94=20uye=20girisi,=20buton=20sirasi,=20IS=20Group=20etik?=
+ =?UTF-8?q?etleri,=20organizasyon=20kutucuklari?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- SS1: header'daki 'Sonuç yükle' butonu 'Üye girişi' oldu (/giris)
+- SS2: hero'da butonlar yer degistirdi — ustte 'Yarışmalar', altta 'Sonuç yükle'
+- SS3: hero görselindeki 'IS GROUP PRESENTS' kaldirildi
+- SS4: turuncu bloktaki 'IS Group' ust basligi kaldirildi
+- SS5: Yarışma Takvimi kartı 'Ulusal ve uluslararası yarışmalar; tarih, şehir ve disiplin...' oldu
+- SS6: Resmî Sonuçlar kartı 'Masa Hakemi: Karmaşık hesaplara son...' oldu
+- SS7: galeri kutucuklari organizasyon adlarini gosteriyor (Metamorfoz 2026 / Lozenge 2026 / Metamorfoz 2025 / Lozenge 2025), alttaki arsiv listesi kaldirildi
+
+Co-Authored-By: Mavis <mavis@mavis.app>
+---
+ app/page.tsx    | 66 +++++++++++++++++++------------------------------
+ content/site.ts | 27 +++++++++-----------
+ 2 files changed, 37 insertions(+), 56 deletions(-)
+
+diff --git a/app/page.tsx b/app/page.tsx
+index 6bf5070..409c1e1 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -65,11 +65,15 @@ export default function Home() {
+           </nav>
+ 
+           <div className="flex items-center gap-3">
+-            <a href={site.cta.secondary.href} className="btn-ghost hidden !px-5 !py-2.5 text-sm sm:inline-flex">
+-              {site.cta.secondary.label}
++            <a
++              href={site.cta.competitions.href}
++              className="btn-ghost hidden !px-5 !py-2.5 text-sm sm:inline-flex"
++            >
++              {site.cta.competitions.label}
+             </a>
+-            <a href={site.cta.primary.href} className="btn-primary !px-5 !py-2.5 text-sm">
+-              {site.cta.primary.label}
++            {/* SS1: header'daki buton "Sonuç yükle" değil, "Üye girişi" */}
++            <a href={site.cta.login.href} className="btn-primary !px-5 !py-2.5 text-sm">
++              {site.cta.login.label}
+             </a>
+           </div>
+         </div>
+@@ -98,13 +102,14 @@ export default function Home() {
+                 {site.hero.body}
+               </p>
+ 
++              {/* SS2: butonlar yer değiştirdi — üstte Yarışmalar, altta Sonuç yükle */}
+               <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+-                <a href={site.cta.primary.href} className="btn-primary">
+-                  {site.cta.primary.label}
++                <a href={site.cta.competitions.href} className="btn-primary">
++                  {site.cta.competitions.label}
+                   <span aria-hidden="true">→</span>
+                 </a>
+-                <a href={site.cta.secondary.href} className="btn-navy">
+-                  {site.cta.secondary.label}
++                <a href={site.cta.upload.href} className="btn-navy">
++                  {site.cta.upload.label}
+                 </a>
+               </div>
+             </div>
+@@ -117,14 +122,12 @@ export default function Home() {
+                 <div className="absolute left-1/2 top-1/2 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full border-[18px] border-sun/90" />
+                 <div className="absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
+                 <div className="absolute bottom-0 inset-x-0 bg-navy/95 p-6">
++                  {/* SS3: "IS GROUP PRESENTS" kaldırıldı */}
+                   <p className="display text-xl leading-[1.05] text-white sm:text-2xl">
+                     yaklaşan
+                     <br />
+                     etkinlikler<span className="text-sun">.</span>
+                   </p>
+-                  <p className="mt-2 text-xs font-semibold uppercase tracking-[0.22em] text-white/60">
+-                    IS GROUP PRESENTS
+-                  </p>
+                 </div>
+               </div>
+               <div className="absolute -bottom-7 -right-5 hidden rounded-xl2 bg-sun px-6 py-4 shadow-card sm:block">
+@@ -159,7 +162,7 @@ export default function Home() {
+         <div className="shell relative py-20">
+           <div className="flex flex-col gap-10 lg:flex-row lg:items-center lg:justify-between">
+             <div className="max-w-2xl">
+-              <p className="text-xs font-bold uppercase tracking-[0.25em] text-white/70">IS Group</p>
++              {/* SS4: "IS Group" üst başlığı kaldırıldı */}
+               <h2 className="display mt-4 text-[clamp(2.5rem,7vw,5rem)] text-white">
+                 Sahne hazır.
+                 <br />
+@@ -391,46 +394,27 @@ export default function Home() {
+             <p className="mt-6 text-lg leading-relaxed text-muted text-pretty">{site.gallery.body}</p>
+           </div>
+ 
++          {/* SS7: kutucuklar organizasyon adlarını gösterir, en yeni en üstte */}
+           <div className="mt-14 grid grid-cols-2 gap-4 sm:grid-cols-4">
+             {[
+-              { h: "h-56", bg: "bg-navy", label: "Final" },
+-              { h: "h-40", bg: "bg-orange", label: "Show" },
+-              { h: "h-48", bg: "bg-sun", label: "Rehber" },
+-              { h: "h-64", bg: "bg-navy-deep", label: "Gece" }
++              { h: "h-56", bg: "bg-navy", fg: "text-white/90" },
++              { h: "h-40", bg: "bg-orange", fg: "text-white/95" },
++              { h: "h-48", bg: "bg-sun", fg: "text-navy" },
++              { h: "h-64", bg: "bg-navy-deep", fg: "text-white/90" }
+             ].map((c, i) => (
+               <div
+-                key={i}
++                key={site.gallery.events[i]}
+                 className={`group relative overflow-hidden rounded-xl2 ${c.h} ${c.bg} shadow-card`}
+               >
+                 <div className="absolute inset-0 stripe-orange opacity-0 transition group-hover:opacity-100" />
+-                <div className="absolute inset-0 grid place-items-center">
+-                  <span className="display text-2xl text-white/90">{c.label}</span>
++                <div className="absolute inset-0 grid place-items-center p-4">
++                  <span className={`display text-center text-xl leading-tight sm:text-2xl ${c.fg}`}>
++                    {site.gallery.events[i]}
++                  </span>
+                 </div>
+               </div>
+             ))}
+           </div>
+-
+-          {/* Arşiv listesi — geriye doğru */}
+-          <div id="arsiv" className="mt-16 scroll-mt-24">
+-            <p className="text-xs font-bold uppercase tracking-[0.25em] text-navy/50">
+-              Arşiv
+-            </p>
+-            <ul className="mt-5 divide-y divide-navy/10 border-y border-navy/10">
+-              {site.gallery.archive.map((a, i) => (
+-                <li key={a}>
+-                  <a
+-                    href="#galeri"
+-                    className="group flex items-center justify-between gap-4 py-4 transition hover:bg-white/60"
+-                  >
+-                    <span className="display text-base text-navy sm:text-lg">{a}</span>
+-                    <span className="shrink-0 text-xs font-bold uppercase tracking-[0.15em] text-navy/35 transition group-hover:text-orange">
+-                      →
+-                    </span>
+-                  </a>
+-                </li>
+-              ))}
+-            </ul>
+-          </div>
+         </div>
+       </section>
+ 
+diff --git a/content/site.ts b/content/site.ts
+index c169e3a..3bd907c 100644
+--- a/content/site.ts
++++ b/content/site.ts
+@@ -7,8 +7,11 @@ export const site = {
+   },
+ 
+   cta: {
+-    primary: { label: "Sonuç yükle", href: "/giris" },
+-    secondary: { label: "Yarışmalar", href: "#yarismalar" }
++    // SS2: hero'da "Yarışmalar" üstte, "Sonuç yükle" altta
++    competitions: { label: "Yarışmalar", href: "#yarismalar" },
++    upload: { label: "Sonuç yükle", href: "/yukle" },
++    // SS1: header'daki buton artık üye girişi
++    login: { label: "Üye girişi", href: "/giris" }
+   },
+ 
+   // Turuncu blok içindeki iki kart
+@@ -26,11 +29,13 @@ export const site = {
+   features: [
+     {
+       title: "Yarışma Takvimi",
+-      body: "IS Group'ın düzenlediği tüm yarışmalar; tarih, şehir ve disiplin bazında filtrelenebilir liste."
++      // SS5
++      body: "Ulusal ve uluslararası yarışmalar; tarih, şehir ve disiplin bazında filtrelenebilir liste."
+     },
+     {
+       title: "Resmî Sonuçlar",
+-      body: "Masa hakemi yarışma sonrası sonuçları yükler. Sıra, toplam ve jüri bazında puan detayı yayınlanır."
++      // SS6
++      body: "Masa Hakemi: Karmaşık hesaplara son; yarışma bittiği an sonuçları saniyeler içinde yüklenir."
+     },
+     {
+       title: "Foto & Video Galeri",
+@@ -53,20 +58,12 @@ export const site = {
+     { name: "LOZENGE DANCE COMPETITION", eps: "EPS 3", date: "18 Eylül 2025", city: "İstanbul", live: false }
+   ],
+ 
+-  // Galeri bölümü (SS9)
++  // Galeri bölümü (SS9) — SS7: kutucuklar organizasyonları gösterir
+   gallery: {
+     title: "Sahnelerden kareler",
+     body: "Fotoğraf ve video, performansa bağlı olarak yüklenir. Dansçının kimliği gizli kalır; galeri koreografi üzerinden kurulur.",
+-    archive: [
+-      "METAMORFOZ DANCE COMPETITION  EPS 5",
+-      "LOZENGE DANCE COMPETITION EPS 4",
+-      "METAMORFOZ DANCE COMPETITION  EPS 4",
+-      "LOZENGE DANCE COMPETITION EPS 3",
+-      "METAMORFOZ DANCE COMPETITION  EPS 3",
+-      "LOZENGE DANCE COMPETITION EPS 2",
+-      "METAMORFOZ DANCE COMPETITION  EPS 2",
+-      "LOZENGE DANCE COMPETITION EPS 1"
+-    ]
++    // En yeni organizasyon en üstte — yeni organizasyon eklerken en başa koy
++    events: ["Metamorfoz 2026", "Lozenge 2026", "Metamorfoz 2025", "Lozenge 2025"]
+   },
+ 
+   // Erken erişim / bekleme listesi (CTA)
+-- 
+2.39.5
+

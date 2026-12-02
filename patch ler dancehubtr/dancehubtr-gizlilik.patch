@@ -1,0 +1,262 @@
+From c66a24dccf8e6bad47e6058b4dec42577b65ccd5 Mon Sep 17 00:00:00 2001
+From: Selma Kara <selmakara@users.noreply.github.com>
+Date: Fri, 13 Nov 2026 13:23:15 +0000
+Subject: [PATCH] =?UTF-8?q?feat:=20gizlilik=20=E2=80=94=20gercek=20adlar?=
+ =?UTF-8?q?=20maskelenir=20(Guest=20N),=20koreografi=20adi=20korunur?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- parser: METAM4 'Name' alani ikiye ayrildi; dansci adi -> real_name (gizli),
+  grup seovi basligi (KIRMIZI SIYAH, CHRISTMAS...) -> choreography_title
+- Guest N numaralari kategori icinde 1..N, SQL siralamasiyla birebir ayni
+  (onizleme ile yayinlanan sonuc ortusur)
+- SQL: real_name artik performances tablosunda saklaniyor (yalnizca panel),
+  guest_number payload'dan okunuyor
+- /yukle onizlemesi: kategori, sitede gorunecek ad, panel (gizli) sutunlari
+
+Co-Authored-By: Mavis <mavis@mavis.app>
+---
+ app/yukle/page.tsx         | 33 ++++++++++---
+ lib/metam4-parser.mjs      | 97 ++++++++++++++++++++++++++++++++++++++
+ supabase/import-metam4.sql | 18 +++++--
+ 3 files changed, 139 insertions(+), 9 deletions(-)
+
+diff --git a/app/yukle/page.tsx b/app/yukle/page.tsx
+index 73e61ce..4d1c6b5 100644
+--- a/app/yukle/page.tsx
++++ b/app/yukle/page.tsx
+@@ -254,27 +254,44 @@ export default function YuklePage() {
+               for (const disc of Object.values(preview.payload?.disciplines ?? {}) as any) {
+                 for (const node of Object.values(disc ?? {}) as any[]) {
+                   for (const p of node?.performances ?? []) {
+-                    rows.push({ name: p.name, club: p.club, marks: p.marks, place: p.place })
++                    rows.push({
++                      name: p.name,
++                      realName: p.real_name,
++                      guestNumber: p.guest_number,
++                      club: p.club,
++                      marks: p.marks,
++                      place: p.place,
++                      category: node?.category_title || node?.category_name || node?.ref || "",
++                    })
+                   }
+                 }
+               }
+               if (!rows.length) return null
++              const titled = rows.filter((r) => r.name).length
+               return (
+                 <div className="mt-8 rounded-xl2 border-2 border-orange/40 bg-orange/[0.05] p-5">
+                   <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange">
+                     Kamuya açık olacak isimler
+                   </p>
+                   <p className="mt-2 text-sm leading-relaxed text-navy/70">
+-                    Aşağıdaki isimler site üzerinde <strong>koreografi adı</strong> olarak görünecek.
+-                    Gerçek dansçı adı saklanır, ancak burada bir isim yanlışlıkla yazıldıysa{" "}
+-                    <strong>fark et</strong> — yayınlamadan önce düzelt.
++                    Sitede <strong>koreografi adı</strong> varsa o, yoksa{" "}
++                    <strong>Guest N</strong> görünecek. Gerçek dansçı adları{" "}
++                    <strong>hiçbir zaman</strong> herkese açık sayfada yayınlanmaz; yalnızca
++                    panelde görünür. {titled} kayıtta koreografi adı bulundu,{" "}
++                    {rows.length - titled} kayıt <strong>Guest N</strong> olarak yayınlanacak.
+                   </p>
+                   <div className="mt-4 max-h-64 overflow-y-auto rounded-xl2 bg-white">
+                     <table className="w-full text-left text-sm">
+                       <thead className="sticky top-0 bg-cream">
+                         <tr>
+                           <th className="px-4 py-2.5 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-navy/55">
+-                            Görünecek ad
++                            Kategori
++                          </th>
++                          <th className="px-4 py-2.5 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-navy/55">
++                            Sitede görünecek
++                          </th>
++                          <th className="px-4 py-2.5 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-navy/55">
++                            Panel (gizli)
+                           </th>
+                           <th className="px-4 py-2.5 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-navy/55">
+                             Kulüp
+@@ -287,9 +304,13 @@ export default function YuklePage() {
+                       <tbody>
+                         {rows.slice(0, 60).map((r, i) => (
+                           <tr key={i} className="border-t border-navy/5">
++                            <td className="px-4 py-2 text-navy/45">{r.category}</td>
+                             <td className="px-4 py-2 font-semibold text-navy">
+-                              {r.name || <span className="text-orange">Guest</span>}
++                              {r.name || (
++                                <span className="text-orange">Guest {r.guestNumber}</span>
++                              )}
+                             </td>
++                            <td className="px-4 py-2 text-navy/45">{r.realName || "—"}</td>
+                             <td className="px-4 py-2 text-navy/55">{r.club || "—"}</td>
+                             <td className="px-4 py-2 text-right font-mono text-xs text-navy/55">
+                               {r.marks || "—"}
+diff --git a/lib/metam4-parser.mjs b/lib/metam4-parser.mjs
+index 6b57616..d65a583 100644
+--- a/lib/metam4-parser.mjs
++++ b/lib/metam4-parser.mjs
+@@ -354,6 +354,70 @@ export function parseMarking(html) {
+   return out;
+ }
+ 
++// ---------------------------------------------------------------------------
++// Gizlilik: kamuya açık kimlik
++// ---------------------------------------------------------------------------
++
++/** Küçük harfe çevirip harf dizilerine ayır (Türkçe harfler dahil). */
++function wordTokens(text) {
++  return (String(text || '')
++    .toLowerCase()
++    .match(/[a-zçğıöşüâîû]+/g) || []);
++}
++
++/**
++ * METAM4 "Name / Club" alanını ikiye ayırır.
++ *
++ * METAM4'te bu alan kategoriye göre farklı anlam taşır:
++ *   - Solo / çift kategorileri  -> doğrudan DANSÇI ADI  (gizlenmeli)
++ *   - Dans Show (grup) kategorileri -> "BAŞLIK - N - [üye isimleri]" (başlık yayınlanabilir)
++ *
++ * @returns {{ title: string|null, realName: string|null }}
++ *   title    -> kamuya açık koreografi/şov başlığı (yoksa null -> "Guest N")
++ *   realName -> gerçek kişi adı (yalnızca yetkili panel görebilir)
++ */
++export function splitIdentity(raw) {
++  const name = String(raw || '').trim();
++  if (!name) return { title: null, realName: null };
++
++  let head = name;
++  let members = '';
++
++  const bracket = name.indexOf('[');
++  if (bracket > 0) {
++    head = name.slice(0, bracket);
++    members = name.slice(bracket);
++  }
++
++  let candidate = head;
++  // "BASLIK and 4 - [ ... ]"  /  "BASLIK - 4 - [ ... ]"
++  const mAnd = /^(.*?)\s+and\s+(\d+)\s*-\s*(.*)$/.exec(head);
++  const mCount = /^(.*?)\s*-\s*(\d+)\s*-\s*(.*)$/.exec(head);
++  if (mAnd) {
++    candidate = mAnd[1];
++    if (!members) members = mAnd[3];
++  } else if (mCount) {
++    candidate = mCount[1];
++    if (!members) members = mCount[3];
++  } else if (bracket > 0) {
++    candidate = head.replace(/\s*-\s*$/, '');
++  }
++
++  // Üye listesi yoksa bu kayıt bir kişi adıdır -> gizle
++  if (!members) return { title: null, realName: name };
++
++  const cand = candidate.replace(/\s*-\s*$/, '').trim();
++  if (!cand) return { title: null, realName: name };
++
++  // Başlık adayı üye listesindeki bir isimle çakışıyorsa kişi adıdır -> gizle
++  const memberTokens = new Set(wordTokens(members));
++  const candTokens = wordTokens(cand);
++  if (!candTokens.length) return { title: null, realName: name };
++  if (candTokens.some((t) => memberTokens.has(t))) return { title: null, realName: name };
++
++  return { title: cand, realName: name };
++}
++
+ // ---------------------------------------------------------------------------
+ // Arşiv gezgini
+ // ---------------------------------------------------------------------------
+@@ -468,6 +532,39 @@ export function parseExport(htmlFiles) {
+     }
+   }
+ 
++  // ---------------------------------------------------------------------------
++  // Gizlilik: gerçek adları gizle, "Guest N" üret
++  // ---------------------------------------------------------------------------
++  // Numaralar kategori içinde 1..N verilir ve SQL'in sıralamasıyla (place nulls
++  // last, bib_number) birebir aynıdır; böylece önizlemede görünen "Guest N"
++  // ile yayınlanan sonuç her zaman örtüşür.
++  for (const disc of Object.values(disciplines)) {
++    for (const node of Object.values(disc)) {
++      const perfs = node.performances ?? [];
++      const ordered = [...perfs].sort((a, b) => {
++        const pa = a.place == null ? Number.MAX_SAFE_INTEGER : a.place;
++        const pb = b.place == null ? Number.MAX_SAFE_INTEGER : b.place;
++        if (pa !== pb) return pa - pb;
++        return (a.bib_number ?? 0) - (b.bib_number ?? 0);
++      });
++      let guestNo = 0;
++      for (const perf of ordered) {
++        const identity = splitIdentity(perf.name);
++        perf.real_name = identity.realName;
++        if (identity.title) {
++          perf.name = identity.title;      // koreografi/şov başlığı -> yayınlanır
++          perf.guest_number = null;
++          perf.is_guest = false;
++        } else {
++          perf.name = null;                // gerçek ad -> gizlenir
++          guestNo += 1;
++          perf.guest_number = guestNo;
++          perf.is_guest = true;
++        }
++      }
++    }
++  }
++
+   return { source: 'metam4', disciplines, stats };
+ }
+ 
+diff --git a/supabase/import-metam4.sql b/supabase/import-metam4.sql
+index 3fbcf2b..2167bef 100644
+--- a/supabase/import-metam4.sql
++++ b/supabase/import-metam4.sql
+@@ -39,6 +39,8 @@ declare
+   v_mark       numeric;
+   v_bib        int;
+   v_name       text;
++  v_real_name  text;
++  v_guest_payload int;
+   v_club_name  text;
+   v_round      text;
+   v_marks      text;
+@@ -127,6 +129,11 @@ begin
+       loop
+         v_bib       := (v_perf_json->>'bib_number')::int;
+         v_name      := nullif(trim(v_perf_json->>'name'), '');
++        v_real_name := nullif(trim(v_perf_json->>'real_name'), '');
++        v_guest_payload := case
++          when nullif(trim(v_perf_json->>'guest_number'), '') is null then null
++          else (v_perf_json->>'guest_number')::int
++        end;
+         v_club_name := nullif(trim(v_perf_json->>'club'), '');
+         v_round     := coalesce(nullif(v_perf_json->>'round',''), 'Final');
+         v_marks     := nullif(v_perf_json->>'marks', '');
+@@ -145,17 +152,22 @@ begin
+         end if;
+ 
+         -- Koreografi adı yoksa Guest N
++        -- Numara parser'da sabitlendi; preview ile yayınlanan sonuç aynı olsun.
+         if v_name is null then
+-          v_guest_no := v_guest_no + 1;
++          if v_guest_payload is not null then
++            v_guest_no := v_guest_payload;
++          else
++            v_guest_no := v_guest_no + 1;
++          end if;
+         end if;
+ 
+         insert into public.performances (
+           event_category_id, club_id, bib_number,
+-          choreography_title, guest_number, is_guest
++          real_name, choreography_title, guest_number, is_guest
+         )
+         values (
+           v_category, v_club, v_bib,
+-          v_name, case when v_name is null then v_guest_no else null end,
++          v_real_name, v_name, case when v_name is null then v_guest_no else null end,
+           (v_name is null)
+         )
+         returning id into v_perf;
+-- 
+2.39.5
+

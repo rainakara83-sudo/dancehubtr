@@ -1,0 +1,373 @@
+From 826632d010960660d469cfdb1f18a64662d49427 Mon Sep 17 00:00:00 2001
+From: Selma Kara <selmakara@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 11:44:07 +0000
+Subject: [PATCH] fix(metam4): juri siralamasi, juri sayisi rakami ve cok turlu
+ puan formati
+
+- parseCompetitionReport: 'Adjudicator(s)' etiketi ile ayni satirdaki
+  ilk juri (orn. 'A: TUGBA UTE') artik atlanmiyor -> A jurisi kaybolmuyor
+- parseTotalResults: 'ABCDE Su' hucresi satir satir cozuluyor.
+  Puan veren disiplin: '311' -> [3,1,1]
+  Siralama veren disiplin: 'XXXXX 5 12222' -> [1,2,2,2,2]
+  Cok turlu (improvisation): 'XXX 3 XXX 3 -XX 2 411' -> [4,1,1]
+  Finale ulasmamis: deger satiri yok -> bos
+- Toplam artik DAIMA juri degerlerinin toplami; METAM4 'Sum' sutunu
+  (siralayan juri sayisi) kullanilmiyor
+- parseFinal: cok tablolu final.htm icin baslik tabanli ayristirma
+- scoring_mode: placement (kucuk = iyi) / points (yuksek = iyi)
+- /sonuclar ve ana sayfa: siralama disiplinlerinde 'Juri Siralamasi' ve
+  'Toplam (dusuk = iyi)' etiketleri
+
+Dogrulama: 184/184 performans final.htm ile birebir ayni.
+---
+ app/page.tsx           |   9 ++--
+ app/sonuclar/page.tsx  |  15 ++++--
+ lib/metam4-parser.mjs  | 105 +++++++++++++++++++++++++++++++----------
+ lib/results.ts         |  10 ++++
+ supabase/fix-marks.sql |  85 +++++++++++++++++++++++++++++++++
+ 5 files changed, 193 insertions(+), 31 deletions(-)
+ create mode 100644 supabase/fix-marks.sql
+
+diff --git a/app/page.tsx b/app/page.tsx
+index 3483898..925ffaf 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -3,7 +3,7 @@ import { site } from "../content/site"
+ import BeklemeFormu from "@/components/BeklemeFormu"
+ import { SiteHeader, Logo } from "@/components/SiteHeader"
+ import { NAV } from "@/content/nav"
+-import { getEventResults, sortByPlace } from "@/lib/results"
++import { getEventResults, isPlacementMode, sortByPlace } from "@/lib/results"
+ 
+ // Ana sayfa en fazla 5 dakikada bir yenilenir (sonuçlar değişebilir)
+ export const revalidate = 300
+@@ -41,7 +41,10 @@ export default async function Home() {
+     const judges = [...new Map(rel.map((s) => [s.label, s.full_name])).entries()].sort(
+       (a, b) => a[0].localeCompare(b[0])
+     )
+-    return { event: selected, cat, rows, labels, marks, judges }
++    const placement = isPlacementMode(
++      results.filter((r) => r.event_category_id === cat.id)
++    )
++    return { event: selected, cat, rows, labels, marks, judges, placement }
+   })()
+ 
+   return (
+@@ -332,7 +335,7 @@ export default async function Home() {
+                         </th>
+                       ))}
+                       <th className="px-6 py-4 text-right text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
+-                        Toplam
++                        {latest.placement ? "Toplam (düşük = iyi)" : "Toplam"}
+                       </th>
+                     </tr>
+                   </thead>
+diff --git a/app/sonuclar/page.tsx b/app/sonuclar/page.tsx
+index f073f2d..091bdb1 100644
+--- a/app/sonuclar/page.tsx
++++ b/app/sonuclar/page.tsx
+@@ -1,5 +1,5 @@
+ import Link from "next/link"
+-import { getEventResults, sortByPlace } from "@/lib/results"
++import { getEventResults, isPlacementMode, sortByPlace } from "@/lib/results"
+ import { SiteHeader } from "@/components/SiteHeader"
+ 
+ // Sonuçlar her yayında değişir -> her istekte taze çekilir
+@@ -144,6 +144,8 @@ export default async function SonuclarPage({
+             if (!catResults.length) return null
+ 
+             const judges = judgesOf(cat.id)
++            // Bu kategoride jüriler puAN mi verdi, sıralama mı?
++            const placement = isPlacementMode(catResults)
+ 
+             return (
+               <div key={cat.id} className="notch-tr overflow-hidden rounded-xl2 border border-navy/10 bg-white shadow-card">
+@@ -202,7 +204,8 @@ export default async function SonuclarPage({
+                                   : "—"}
+                               </p>
+                               <p className="display shrink-0 text-lg text-navy">
+-                                Toplam {r.sum ?? "—"}
++                                {placement ? "Sıra toplamı " : "Toplam "}
++                                {r.sum ?? "—"}
+                               </p>
+                             </div>
+                           </div>
+@@ -220,8 +223,12 @@ export default async function SonuclarPage({
+                         <th className="px-6 py-3">Sıra</th>
+                         <th className="px-6 py-3">Performans</th>
+                         <th className="px-6 py-3">Kulüp</th>
+-                        <th className="px-6 py-3">Jüri Puanları</th>
+-                        <th className="px-6 py-3 text-right">Toplam</th>
++                        <th className="px-6 py-3">
++                          {placement ? "Jüri Sıralaması" : "Jüri Puanları"}
++                        </th>
++                        <th className="px-6 py-3 text-right">
++                          {placement ? "Toplam (düşük = iyi)" : "Toplam"}
++                        </th>
+                       </tr>
+                     </thead>
+                     <tbody>
+diff --git a/lib/metam4-parser.mjs b/lib/metam4-parser.mjs
+index a63a616..7f00c8e 100644
+--- a/lib/metam4-parser.mjs
++++ b/lib/metam4-parser.mjs
+@@ -170,7 +170,9 @@ export function parseCompetitionReport(html) {
+   let inAdjudicators = false;
+   for (const row of metaRows) {
+     const first = row[0]?.text.trim() || '';
+-    if (/^Adjudicator/i.test(first)) { inAdjudicators = true; continue; }
++    // "Adjudicator(s)" etiketi bu satirin ilk hucreSinde ise, ayni satirda
++    // duran ilk juri (orn. "A: TUGBA UTE") DA okunmalidir.
++    if (/^Adjudicator/i.test(first)) inAdjudicators = true;
+     if (!inAdjudicators) continue;
+     for (const cell of row) {
+       const m = /^([A-H]):\s*(.+)$/.exec(cell.text.trim());
+@@ -252,15 +254,27 @@ export function parseTotalResults(html) {
+     const displayName = lines[0] || '';
+     const club = lines.length > 1 ? lines.slice(1).join(' ') : '';
+ 
+-    const marksStr = (get('marks')?.text || '').trim();
++    const marksCell = get('marks')
++    const marksStr = (marksCell?.text || '').trim();
+     const placeStr = (get('place')?.text || '').trim();
+-    const sumStr = (get('sum')?.text || '').trim();
+     const round = (get('round')?.text || 'Final').trim();
+ 
+-    // "11111" -> [1,1,1,1,1] ; "311" -> [3,1,1]
+-    const judgeMarks = marksStr
+-      ? marksStr.split('').map((c) => (/\d/.test(c) ? Number(c) : null)).filter((v) => v !== null)
+-      : [];
++    // "ABCDE Su" hucresi METAM4'te iki bicimde gelir:
++    //  1) PUAN veren disiplinler : "311"                 -> tek satir, rakamlar
++    //  2) SIRALAMA veren disiplinler:
++    //       "XXXXX 5"  -> desen + siralayan juri sayisi (her tur icin satir)
++    //       "12222"    -> son satir: her jurinin degeri
++    //     (bazi hucrelerde deger satiri yoktur: son gecen finale ulasmamistir)
++    // Bu yuzden degerler SADECE son saf rakam satirindan alinir.
++    const marksLines = (marksCell?.lines || [])
++      .map((l) => String(l).replace(/\u00a0/g, ' ').trim())
++      .filter(Boolean)
++    const valueLine = [...marksLines]
++      .reverse()
++      .find((l) => /^[\d\s]+$/.test(l) && /\d/.test(l))
++    const judgeMarks = valueLine
++      ? valueLine.replace(/\s+/g, '').split('').map((c) => Number(c))
++      : []
+ 
+     performances.push({
+       bib_number: Number(no),
+@@ -269,9 +283,16 @@ export function parseTotalResults(html) {
+       round,
+       marks: marksStr || null,
+       judge_marks: judgeMarks,
+-      sum: sumStr
+-        ? Number(sumStr.replace(',', '.'))
+-        : (judgeMarks.length ? judgeMarks.reduce((a, b) => a + b, 0) : null),
++      // Toplam DAIMA juri degerlerinin toplamidir.
++      // METAM4'teki "Sum" sutunu siralama disiplinlerinde "siralayan juri
++      // sayisi"dir (puan degil) -> hicbir zaman kullanilmaz.
++      sum: judgeMarks.reduce((a, b) => a + b, 0),
++      // Juri degerleri 1..5 arasi küçük ve sıralama mantigi varsa 'placement'.
++      // (PuAN veren disiplinlerde degerler 1..10 arasi olabilir; ayirt etmek
++      // icin hucredeki "desen + juri sayisi" satirlarina bakilir.)
++      scoring_mode: marksLines.length > 1 || (judges.length > 0 && valueLine === undefined)
++        ? 'placement'
++        : 'points',
+       place: placeStr ? Number(placeStr) : null,
+     });
+   }
+@@ -284,29 +305,65 @@ export function parseFinal(html) {
+   const rows = parseRows(html);
+   const details = [];
+ 
++  // final.htm birden fazla tablo icerebilir (tur/tur final). Her tablo
++  // kendi basligini tasir: "No. | A | B | C | ... | Place | Sum"
++  let header = null; // { judgeIdx: {A:0,...}, placeIdx, sumIdx }
++  const findHeader = (cells) => {
++    const noIdx = cells.findIndex(
++      (c) => /^(no|no\.)$/i.test(c.text.trim())
++    );
++    if (noIdx < 0) return null;
++    const judgeIdx = {};
++    for (let i = noIdx + 1; i < cells.length; i++) {
++      const t = cells[i].text.trim();
++      if (/^[A-H]$/.test(t)) {
++        judgeIdx[t] = i;
++        continue;
++      }
++      if (/^(place|sira|sum|toplam)$/i.test(t)) {
++        if (/^(place|sira)$/i.test(t)) headerPlace = i;
++        else headerSum = i;
++        continue;
++      }
++      break;
++    }
++    return { judgeIdx, noIdx };
++  };
++  let headerPlace = null;
++  let headerSum = null;
++
+   for (const row of rows) {
++    if (row.length < 3) continue;
++    const h = findHeader(row);
++    if (h && Object.keys(h.judgeIdx).length) {
++      header = h;
++      // yeni baslik -> yeni tablo; place/sum indekslerini sifirla
++      const placeCell = row.findIndex((c) => /^(place|sira)$/i.test(c.text.trim()));
++      const sumCell = row.findIndex((c) => /^(sum|toplam)$/i.test(c.text.trim()));
++      headerPlace = placeCell >= 0 ? placeCell : null;
++      headerSum = sumCell >= 0 ? sumCell : null;
++      continue;
++    }
++    if (!header) continue;
++
+     const cells = row.filter((c) => !c.colspan);
+-    if (cells.length < 4) continue;
++    if (cells.length < 3) continue;
+     const no = cells[0].text.trim();
+     if (!/^\d+$/.test(no)) continue;
+ 
+-    // A B C D E | 1. | 1.-2. | Place | Sum
+-    const judgeCols = [];
+-    let i = 1;
+-    while (i < cells.length && /^[A-H]$/.test(cells[i].text.trim())) {
+-      judgeCols.push({ label: cells[i].text.trim(), mark: cells[i + 1]?.text?.trim() || null });
+-      i += 2;
++    const judge_marks = {};
++    for (const [label, idx] of Object.entries(header.judgeIdx)) {
++      const raw = row[idx]?.text?.trim();
++      judge_marks[label] = raw && raw !== '-' ? raw : null;
+     }
+-    if (!judgeCols.length) continue;
++    const placeRaw = headerPlace != null ? row[headerPlace]?.text?.trim() : null;
++    const sumRaw = headerSum != null ? row[headerSum]?.text?.trim() : null;
+ 
+-    const rest = cells.slice(i).map((c) => c.text.trim());
+     details.push({
+       bib_number: Number(no),
+-      judge_marks: Object.fromEntries(judgeCols.map((j) => [j.label, j.mark])),
+-      first_count: rest[0] || null,
+-      tie_count: rest[1] && rest[1] !== '-' ? rest[1] : null,
+-      place: rest[2] || null,
+-      sum: rest[3] || null,
++      judge_marks,
++      place: placeRaw && placeRaw !== '-' ? placeRaw : null,
++      sum: sumRaw && sumRaw !== '-' ? sumRaw : null,
+     });
+   }
+   return { details };
+diff --git a/lib/results.ts b/lib/results.ts
+index 85f6504..9dec4de 100644
+--- a/lib/results.ts
++++ b/lib/results.ts
+@@ -135,6 +135,16 @@ export async function getEventResults(slug?: string | null): Promise<EventResult
+   }
+ }
+ 
++/**
++ * METAM4'te iki farklı puanlama biçimi vardır:
++ *  - PUAN veren disiplinler  : hücre "311" gibi  -> yüksek = iyi
++ *  - SIRALAMA veren disiplinler: hücre "XXXXX 5 12222" gibi -> küçük = iyi
++ * "marks" içindeki X/- deseni (jüri sıralama turları) ayrımı sağlar.
++ */
++export function isPlacementMode(rows: ResultRow[]): boolean {
++  return rows.some((r) => !!r.marks && /[X-]/.test(r.marks))
++}
++
+ /** Sonuçları sıraya göre sıralar (boş sıra en sona). */
+ export function sortByPlace(rows: ResultRow[]) {
+   return [...rows].sort((a, b) => {
+diff --git a/supabase/fix-marks.sql b/supabase/fix-marks.sql
+new file mode 100644
+index 0000000..2c82ed9
+--- /dev/null
++++ b/supabase/fix-marks.sql
+@@ -0,0 +1,85 @@
++-- =====================================================================
++-- METAM4 JÜRI PUANI ONARIMI (Production)
++-- ---------------------------------------------------------------------
++-- Sorun: Ilk import'ta (a) "Adjudicator(s)" satirindaki A jurisi atlandigi
++-- icin degerler bir kaymisti, (b) hucredeki "juri sayisi" rakami deger
++-- sanildigi icin degerler kaymis, (c) "Toplam" METAM4'teki "Sum" sutunundan
++-- (siralayan juri sayisi) alindiigi icin yanlisti.
++--
++-- KULLANIM: Bu dosyayi Supabase SQL Editor'a yapistirip Run'a basin.
++-- (Sonuc: "sonuc | juri_puani | performans | kategori | toplam_uyusmazlik |
++--   degeri_olmayan_sonuc" satiri gelir; toplam_uyusmazlik 0 olmalidir.)
++--
++-- Cozum: Ham "marks" metninden GERCEK degerler yeniden cikarilir.
++--   "311"                    -> degerler = 311        (puan veren disiplin)
++--   "XXXXX 5 12222"          -> degerler = 12222      (siralama)
++--   "XXX 3 XXX 3 -XX 2 411"  -> degerler = 411        (cok turlu / son tur)
++--   "XXX 3 XXX 3 --- 0"       -> degerler = YOK        (finale ulasmamis)
++-- Kural: hucre basinda "desen + juri sayisi" gruplari varsa onlar silinir,
++-- kalan saf rakamlar jurilerin A,B,C... sirasiyla degerleridir.
++-- =====================================================================
++
++begin;
++
++-- 1) Mevcut puanlari, dogru juriye (A,B,C...) yeniden ata.
++with vals as (
++  select r.id as result_id,
++         nullif(regexp_replace(coalesce(r.marks, ''), '^(?:[X-]+\s+\d+\s*)+', ''), '') as v
++    from public.results r
++),
++ordered as (
++  select v.result_id,
++         v.v,
++         js.id as score_id,
++         row_number() over (partition by v.result_id order by j.label) as ord
++    from vals v
++    join public.judge_scores js on js.result_id = v.result_id
++    join public.judges j on j.id = js.judge_id
++   where v.v is not null
++)
++update public.judge_scores js
++   set mark = substr(o.v, o.ord::int, 1)::numeric
++  from ordered o
++ where js.id = o.score_id
++   and o.ord <= length(o.v);
++
++-- 2) Gercek degeri olmayan sonuclar (finale ulasmamis) -> puanlarini sil.
++delete from public.judge_scores js
++  using public.results r
++ where js.result_id = r.id
++   and nullif(regexp_replace(coalesce(r.marks, ''), '^(?:[X-]+\s+\d+\s*)+', ''), '') is null;
++
++-- 3) Toplamlari juri degerlerinin toplami olarak yeniden hesapla.
++update public.results r
++   set sum = coalesce(s.t, 0)
++  from (select result_id, sum(mark) as t
++          from public.judge_scores
++         group by result_id) s
++ where r.id = s.result_id;
++
++-- 4) Toplami hicbir puani olmayan sonuclar (0) -> temizle.
++update public.results r
++   set sum = 0
++ where not exists (select 1 from public.judge_scores js where js.result_id = r.id);
++
++commit;
++
++-- =====================================================================
++-- DOGRULAMA (calistirip sonucu oku)
++-- =====================================================================
++select
++  (select count(*) from public.results)                              as sonuc,
++  (select count(*) from public.judge_scores)                         as juri_puani,
++  (select count(*) from public.performances)                         as performans,
++  (select count(distinct event_category_id) from public.judges)      as kategori,
++  (select count(*) from (
++      select r.id
++        from public.results r
++        join public.judge_scores js on js.result_id = r.id
++       group by r.id, r.sum
++      having sum(js.mark) is distinct from r.sum
++   ) x)                                                               as toplam_uyusmazlik,
++  (select count(*) from public.results r
++     where nullif(regexp_replace(coalesce(r.marks,''), '^(?:[X-]+\s+\d+\s*)+', ''),'') is not null
++       and not exists (select 1 from public.judge_scores js where js.result_id=r.id)
++   )                                                                  as degeri_olmayan_sonuc;
+-- 
+2.39.5
+

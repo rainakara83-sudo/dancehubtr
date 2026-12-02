@@ -1,0 +1,76 @@
+From 72ca4ccde22cc4ee44cd3acf910ee2de4b52acf5 Mon Sep 17 00:00:00 2001
+From: Selma Kara <selmakara@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 12:57:19 +0000
+Subject: [PATCH] fix(panel): puani olmayan performanslari uyari olarak sayma
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+METAM4'te finale ulasmamis performanslarin juri puani dogru olarak yoktur.
+Panel bunlari 'Juri puani yok' diye uyari sayiyordu (70 adet) -> artik
+tutarli kabul edilir ve satirda '· puan yok' olarak gosterilir.
+Gercek tutarsizliklar (toplam farkli / toplam bos) yine uyari olarak kalir.
+
+Test: checkMarks 6/6 dogrulandi.
+---
+ app/panel/page.tsx | 14 ++++++++++----
+ lib/panel.ts       |  7 +++++--
+ 2 files changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/app/panel/page.tsx b/app/panel/page.tsx
+index 674b68e..a1a9451 100644
+--- a/app/panel/page.tsx
++++ b/app/panel/page.tsx
+@@ -540,7 +540,11 @@ export default function PanelPage() {
+                             {result?.sum ?? "—"}
+                           </td>
+                           <td className="px-4 py-3">
+-                            {check.consistent ? (
++                            {!check.hasMarks ? (
++                              <span className="rounded-full bg-navy/5 px-2 py-1 text-[11px] font-bold text-navy/50">
++                                · puan yok
++                              </span>
++                            ) : check.consistent ? (
+                               <span className="rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700">
+                                 ✓ tutarlı
+                               </span>
+@@ -842,9 +846,11 @@ function EditDrawer({
+                   : "bg-amber-100 text-amber-800"
+               }`}
+             >
+-              {check.consistent
+-                ? `✓ Puanlar tutarlı (Σ ${check.sumFromMarks} = toplam ${check.storedSum})`
+-                : `! ${check.issue}`}
++              {!check.hasMarks
++                ? "· Bu performans için jüri puanı yok (son gecen finale ulaşmamış)."
++                : check.consistent
++                  ? `✓ Puanlar tutarlı (Σ ${check.sumFromMarks} = toplam ${check.storedSum})`
++                  : `! ${check.issue}`}
+             </p>
+           </section>
+         </div>
+diff --git a/lib/panel.ts b/lib/panel.ts
+index e55aaa7..ea960d9 100644
+--- a/lib/panel.ts
++++ b/lib/panel.ts
+@@ -99,12 +99,15 @@ export function checkMarks(
+     }
+   }
+   if (!hasMarks) {
++    // Juri puani olmayan performanslar (son gecen finale ulasmamis olanlar)
++    // TUTARSIZLIK DEGILDIR - sadece puan verilmemis. Panel bunlari
++    // "puan yok" olarak gosterir, uyari olarak saymaz.
+     return {
+       sumFromMarks,
+       storedSum,
+       hasMarks,
+-      consistent: false,
+-      issue: 'Jüri puanı yok'
++      consistent: true,
++      issue: null
+     }
+   }
+   if (storedSum === null) {
+-- 
+2.39.5
+

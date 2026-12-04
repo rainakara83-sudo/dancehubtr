@@ -3,11 +3,8 @@ import { site } from "../content/site"
 import BeklemeFormu from "@/components/BeklemeFormu"
 import { SiteHeader, Logo } from "@/components/SiteHeader"
 import { NAV } from "@/content/nav"
-import { getEventResults, isPlacementMode, sortByPlace } from "@/lib/results"
-import { detectForm } from "@/lib/taxonomy"
-import { categoryGenderCode, genderLabel } from "@/lib/gender.mjs"
 
-// Ana sayfa en fazla 5 dakikada bir yenilenir (sonuçlar değişebilir)
+// Ana sayfa en fazla 5 dakikada bir yenilenir (yaklaşan etkinlik değişebilir)
 export const revalidate = 300
 
 const STATS = [
@@ -17,49 +14,7 @@ const STATS = [
   { value: "110", label: "Jüri" }
 ]
 
-export default async function Home() {
-  const { selected, categories, results, scores } = await getEventResults()
-
-  // Ana sayfadaki önizleme: en son yayınlanan yarışmanın ilk kategorisi
-  const latest = (() => {
-    if (!selected || !categories.length) return null
-    // Sonucu olan ilk kategori (bazi kategorilerde sonuc olmayabilir).
-    // Cinsiyeti belli olan varsa onu tercih et (rozet görünsün).
-    const withResults = categories.filter((c) =>
-      results.some((r) => r.event_category_id === c.id)
-    )
-    const cat =
-      withResults.find(
-        (c) => categoryGenderCode(c.title, c.name, detectForm(c)) != null
-      ) ??
-      withResults[0] ??
-      categories[0]
-    const rows = sortByPlace(
-      results.filter((r) => r.event_category_id === cat.id)
-    ).slice(0, 3)
-    if (!rows.length) return null
-    const rowIds = new Set(rows.map((r) => r.id))
-    const rel = scores.filter((s) => rowIds.has(s.result_id))
-    const labels = [...new Set(rel.map((s) => s.label))].sort()
-    const marks = new Map<string, Map<string, number>>()
-    for (const r of rows) {
-      const m = new Map<string, number>()
-      for (const s of rel.filter((x) => x.result_id === r.id)) m.set(s.label, s.mark)
-      marks.set(r.id, m)
-    }
-    const judges = [...new Map(rel.map((s) => [s.label, s.full_name])).entries()].sort(
-      (a, b) => a[0].localeCompare(b[0])
-    )
-    const placement = isPlacementMode(
-      results.filter((r) => r.event_category_id === cat.id)
-    )
-    // Cinsiyet: DB'deki kod, yoksa kategori başlığından türetilir
-    const catGender = categoryGenderCode(cat.title, cat.name, detectForm(cat))
-    const genderOf = (r: (typeof rows)[number]): string | null =>
-      genderLabel(r.gender ?? catGender)
-    return { event: selected, cat, rows, labels, marks, judges, placement, genderOf }
-  })()
-
+export default function Home() {
   return (
     <main className="bg-paper text-ink">
       {/* ---------------- HEADER ---------------- */}
@@ -241,10 +196,10 @@ export default async function Home() {
             </p>
             <div className="mt-5 flex gap-4 overflow-x-auto pb-3">
               {site.competitions.map((c, i) => (
-                <a
+                <Link
                   key={`${c.name}-${c.eps}-${i}`}
-                  href="#sonuclar"
-                  className={`min-w-[17rem] shrink-0 rounded-xl2 border p-5 shadow-card transition hover:-translate-y-1 ${
+                  href={c.href ?? "/sonuclar"}
+                  className={`group min-w-[17rem] shrink-0 rounded-xl2 border p-5 shadow-card transition hover:-translate-y-1 ${
                     c.live
                       ? "border-orange/40 bg-orange/[0.06]"
                       : "border-navy/10 bg-white hover:border-navy/25"
@@ -268,221 +223,20 @@ export default async function Home() {
                   <p className="mt-3 text-xs font-semibold text-navy/55">
                     {c.date} · {c.city}
                   </p>
-                </a>
+                  <p className="mt-4 inline-flex items-center gap-2 text-[0.65rem] font-bold uppercase tracking-[0.15em] text-orange">
+                    Sonuçlar
+                    <span
+                      className="transition group-hover:translate-x-1"
+                      aria-hidden
+                    >
+                      →
+                    </span>
+                  </p>
+                </Link>
               ))}
             </div>
           </div>
 
-          {/* Sonuç tablosu — gerçek veriden */}
-          {latest ? (
-            /* Müşteri isteği (2 Aralık 2026): sonuç kartı ilk açılışta KAPALI
-               gelir; başlığa tıklanınca açılır. */
-            <details className="group mt-8 overflow-hidden rounded-xl3 border border-navy/10 bg-white shadow-card">
-              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 bg-navy px-6 py-5 transition hover:bg-navy-deep">
-                <div>
-                  <p className="display text-xl text-white">
-                    {latest.event.title} · {latest.cat.title || latest.cat.name}
-                  </p>
-                  <p className="mt-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-white/50">
-                    {latest.event.subtitle} · {latest.cat.discipline}
-                  </p>
-                </div>
-                <span className="flex items-center gap-3">
-                  <span className="text-xs font-bold uppercase tracking-[0.15em] text-white/70 group-open:hidden">
-                    Sonuçları göster
-                  </span>
-                  <span className="hidden text-xs font-bold uppercase tracking-[0.15em] text-white/70 group-open:inline">
-                    Sonuçları gizle
-                  </span>
-                  <span className="text-sun transition group-open:rotate-90" aria-hidden>
-                    &#9654;
-                  </span>
-                </span>
-              </summary>
-
-              {/* MOBİL: kart listesi */}
-              <ul className="divide-y divide-navy/5 md:hidden">
-                {latest.rows.map((r) => (
-                  <li key={r.id} className="px-5 py-4">
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={`display grid h-10 w-10 shrink-0 place-items-center rounded-lg text-lg ${
-                          r.place === 1
-                            ? "bg-sun text-navy"
-                            : r.place === 2
-                              ? "bg-navy/10 text-navy"
-                              : "bg-orange/20 text-orange-dark"
-                        }`}
-                      >
-                        {r.place ?? "—"}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="display text-lg break-words text-navy">
-                          {r.display_name}
-                        </p>
-                        {latest.genderOf(r) && (
-                          <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
-                            {latest.genderOf(r)}
-                          </p>
-                        )}
-                        {r.bib_number !== null && r.bib_number !== undefined && (
-                          <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-navy/50">
-                            Sırt No {r.bib_number}
-                          </p>
-                        )}
-                        {r.choreography_title && (
-                          <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
-                            Koreografi adı
-                          </p>
-                        )}
-                        <p className="mt-1 text-xs font-semibold break-words text-navy/60">
-                          {r.club_name ?? "—"}
-                        </p>
-                        <div className="mt-2 flex items-end justify-between gap-3">
-                          <div className="flex flex-wrap gap-1.5">
-                            {latest.labels.map((label) => {
-                              const m = latest.marks.get(r.id)?.get(label)
-                              return (
-                                <span
-                                  key={label}
-                                  className="inline-flex items-center gap-1 rounded-md bg-navy/5 px-2 py-1 text-[0.7rem] font-bold text-navy/70"
-                                >
-                                  <span className="text-navy/40">{label}</span>
-                                  {m ?? "—"}
-                                </span>
-                              )
-                            })}
-                          </div>
-                          <span className="display shrink-0 text-xl text-navy">
-                            {r.sum ?? "—"}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-
-              {/* MASAÜSTÜ: tablo */}
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[42rem] border-collapse text-left">
-                  <thead>
-                    <tr className="border-b border-navy/10 bg-cream">
-                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
-                        Sıra
-                      </th>
-                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
-                        Sırt No
-                      </th>
-                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
-                        Performans
-                      </th>
-                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
-                        Kulüp
-                      </th>
-                      {latest.labels.map((j) => (
-                        <th
-                          key={j}
-                          className="px-4 py-4 text-center text-xs font-bold uppercase tracking-[0.16em] text-navy/60"
-                        >
-                          {j}
-                        </th>
-                      ))}
-                      <th className="px-6 py-4 text-right text-xs font-bold uppercase tracking-[0.16em] text-navy/60">
-                        {latest.placement ? "Toplam (düşük = iyi)" : "Toplam"}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {latest.rows.map((r) => (
-                      <tr
-                        key={r.id}
-                        className="border-b border-navy/5 last:border-0 hover:bg-cream/60"
-                      >
-                        <td className="px-6 py-5">
-                          <span
-                            className={`display grid h-10 w-10 place-items-center rounded-lg text-lg ${
-                              r.place === 1
-                                ? "bg-sun text-navy"
-                                : r.place === 2
-                                  ? "bg-navy/10 text-navy"
-                                  : "bg-orange/20 text-orange-dark"
-                            }`}
-                          >
-                            {r.place ?? "—"}
-                          </span>
-                        </td>
-                        <td className="px-6 py-5">
-                          <p className="display text-lg text-navy">{r.display_name}</p>
-                          <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-navy/50">
-                            Sırt No {r.bib_number ?? "—"}
-                          </p>
-                          {latest.genderOf(r) && (
-                            <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
-                              {latest.genderOf(r)}
-                            </p>
-                          )}
-                          {r.choreography_title && (
-                            <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-orange">
-                              Koreografi adı
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-6 py-5 text-sm font-semibold text-navy/60">
-                          {r.club_name ?? "—"}
-                        </td>
-                        {latest.labels.map((label) => {
-                          const m = latest.marks.get(r.id)?.get(label)
-                          return (
-                            <td key={label} className="px-4 py-5 text-center">
-                              <span
-                                className={`inline-grid h-9 w-9 place-items-center rounded-lg text-sm font-bold ${
-                                  m === 1
-                                    ? "bg-orange text-white"
-                                    : "bg-navy/10 text-navy/70"
-                                }`}
-                              >
-                                {m ?? "—"}
-                              </span>
-                            </td>
-                          )
-                        })}
-                        <td className="px-6 py-5 text-right">
-                          <span className="display text-2xl text-navy">{r.sum ?? "—"}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-navy/10 bg-cream px-6 py-4 text-xs text-muted">
-                <span>
-                  Jüri:{" "}
-                  {latest.judges.length
-                    ? latest.judges.map(([label, full]) => `${full} (${label})`).join(" · ")
-                    : "—"}
-                </span>
-                <Link
-                  href="/sonuclar"
-                  className="rounded-full bg-sun px-4 py-1.5 text-xs font-bold uppercase tracking-[0.15em] text-navy transition hover:bg-sun-dark"
-                >
-                  Tüm sonuçlar
-                </Link>
-              </div>
-            </details>
-          ) : (
-            <div className="mt-8 rounded-xl3 border border-navy/10 bg-white p-8 text-center shadow-card">
-              <p className="display text-xl text-navy">Henüz yayınlanmış sonuç yok</p>
-              <p className="mx-auto mt-2 max-w-md text-sm text-muted">
-                Yarışma bittiğinde masa hakemi sonuçları yükler; sonuçlar burada ve
-                <Link href="/sonuclar" className="ml-1 font-semibold text-orange">
-                  /sonuclar
-                </Link>{" "}
-                sayfasında yayınlanır.
-              </p>
-            </div>
-          )}
         </div>
       </section>
 
